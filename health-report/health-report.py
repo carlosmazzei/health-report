@@ -29,7 +29,7 @@
 ║   • Cardio Fitness Classification (VO2 Max age/sex reference bands)          ║
 ║   • Monthly Progression Report — all KPIs month-over-month delta table       ║
 ║                                                                              ║
-║  Built on v3 (recovery, sleep architecture, ACWR, Withings, Fitbod)        ║
+║  Built on v3 (recovery, sleep architecture, ACWR, Withings, Fitbod)          ║
 ╚══════════════════════════════════════════════════════════════════════════════╝
 
 Usage:
@@ -47,93 +47,90 @@ Outputs:
     insights_v4.txt                 ← narrative + statistical summary
 """
 
-import argparse
-import os
-import warnings
-import zipfile
+import argparse, os, sys, zipfile, warnings, json
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from collections import defaultdict
 from textwrap import wrap
+
+warnings.filterwarnings("ignore")
 
 import pandas as pd
 import numpy as np
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  # noqa: E402
-import matplotlib.dates as mdates  # noqa: E402
-import matplotlib.patches as mpatches  # noqa: E402
-import matplotlib.gridspec as mgridspec  # noqa: E402
-from matplotlib.colors import LinearSegmentedColormap  # noqa: E402
-from matplotlib.backends.backend_pdf import PdfPages  # noqa: E402
-import seaborn as sns  # noqa: E402
-from scipy import stats  # noqa: E402
-from scipy.signal import savgol_filter  # noqa: E402
-
-warnings.filterwarnings("ignore")
+import matplotlib.pyplot as plt
+import matplotlib.dates as mdates
+import matplotlib.patches as mpatches
+import matplotlib.gridspec as mgridspec
+from matplotlib.colors import LinearSegmentedColormap
+from matplotlib.backends.backend_pdf import PdfPages
+from matplotlib.patches import FancyBboxPatch
+import seaborn as sns
+from scipy import stats
+from scipy.signal import savgol_filter
 
 # ════════════════════════════════════════════════════════════
 # PALETTE
 # ════════════════════════════════════════════════════════════
 
 C = {
-    # Backgrounds
-    "bg":     "#FFFFFF",   # white page
-    "panel":  "#F4F6FB",   # light blue-gray panels
-    "card":   "#EDF0F8",   # slightly darker for annotations
-    "border": "#C8D0E7",   # soft gray-blue borders
-    # Text
-    "text":   "#111827",   # near-black
-    "sub":    "#4B5563",   # secondary gray
-    "grid":   "#E4E8F5",   # very light grid lines
-    "accent": "#1A56DB",   # deep blue
-    # Semantic
-    "green":  "#059669",
-    "orange": "#D97706",
-    "red":    "#DC2626",
-    "yellow": "#B45309",
-    "purple": "#7C3AED",
-    "teal":   "#0891B2",
-    "cyan":   "#0EA5E9",
-    "pink":   "#DB2777",
-    "lime":   "#65A30D",
-    # HR zones
-    "z1": "#2563EB", "z2": "#059669", "z3": "#B45309",
-    "z4": "#EA580C", "z5": "#DC2626",
-    # Sleep stages
-    "sleep_rem":   "#7C3AED",
-    "sleep_core":  "#2563EB",
-    "sleep_deep":  "#0891B2",
-    "sleep_awake": "#DC2626",
+    "bg": "#08090F",
+    "panel": "#12141F",
+    "card": "#1A1D2E",
+    "border": "#272B42",
+    "accent": "#4F9EFF",
+    "green": "#22D37A",
+    "orange": "#FF8C42",
+    "red": "#FF4D6A",
+    "purple": "#9B7FEA",
+    "teal": "#1FCECB",
+    "yellow": "#FFD166",
+    "pink": "#FF6FA8",
+    "cyan": "#00C9FF",
+    "lime": "#A3E635",
+    "text": "#E8EDF8",
+    "sub": "#6B7594",
+    "grid": "#1E2135",
+    # HR Zone colors (Z1–Z5)
+    "z1": "#4F9EFF",  # easy
+    "z2": "#22D37A",  # fat burn
+    "z3": "#FFD166",  # aerobic
+    "z4": "#FF8C42",  # threshold
+    "z5": "#FF4D6A",  # max
+    # Sleep stage colors
+    "sleep_rem": "#9B7FEA",
+    "sleep_core": "#4F9EFF",
+    "sleep_deep": "#1FCECB",
+    "sleep_awake": "#FF4D6A",
 }
 
 
 def S():
-    plt.rcParams.update({
-        "figure.facecolor":  C["bg"],
-        "axes.facecolor":    C["panel"],
-        "axes.edgecolor":    C["border"],
-        "axes.labelcolor":   C["text"],
-        "axes.titlecolor":   C["text"],
-        "axes.titlesize":    13,
-        "axes.labelsize":    10,
-        "axes.spines.top":   False,
-        "axes.spines.right": False,
-        "xtick.color":       C["sub"],
-        "ytick.color":       C["sub"],
-        "xtick.labelsize":   9,
-        "ytick.labelsize":   9,
-        "grid.color":        C["grid"],
-        "grid.linewidth":    0.6,
-        "text.color":        C["text"],
-        "legend.facecolor":  C["card"],
-        "legend.edgecolor":  C["border"],
-        "legend.fontsize":   9,
-        "font.family":       "DejaVu Sans",
-        "font.size":         12,
-        "figure.dpi":        120,
-    })
+    plt.rcParams.update(
+        {
+            "figure.facecolor": C["bg"],
+            "axes.facecolor": C["panel"],
+            "axes.edgecolor": C["border"],
+            "axes.labelcolor": C["text"],
+            "axes.titlecolor": C["text"],
+            "axes.titlesize": 11,
+            "axes.labelsize": 9,
+            "xtick.color": C["sub"],
+            "ytick.color": C["sub"],
+            "xtick.labelsize": 8,
+            "ytick.labelsize": 8,
+            "grid.color": C["grid"],
+            "grid.linewidth": 0.5,
+            "text.color": C["text"],
+            "legend.facecolor": C["card"],
+            "legend.edgecolor": C["border"],
+            "legend.fontsize": 8,
+            "font.family": "DejaVu Sans",
+            "font.size": 9,
+        }
+    )
 
 
 # ════════════════════════════════════════════════════════════
@@ -279,13 +276,6 @@ EXERCISE_KEYWORDS = {
         "single leg squat",
         "cyclist squat",
         "quad extension",
-        # Portuguese
-        "agachamento",
-        "agachamentos",
-        "extensão de pernas",
-        "extensao de pernas",
-        "cadeira extensora",
-        "afundo",  # lunge
     ],
     "Hamstrings": [
         "romanian deadlift",
@@ -305,12 +295,6 @@ EXERCISE_KEYWORDS = {
         "cable pull through",
         "single leg rdl",
         "single-leg rdl",
-        # Portuguese
-        "stiff",
-        "mesa flexora",
-        "flexora",
-        "encolhimento pernas",  # leg curl machine
-        "encolhimento de pernas",
     ],
     "Glutes": [
         "hip thrust",
@@ -325,16 +309,6 @@ EXERCISE_KEYWORDS = {
         "abductor machine",
         "sumo deadlift",
         "cable hip extension",
-        # Portuguese
-        "adutor",
-        "adução",
-        "aducao",
-        "abdutor",
-        "gluteo",
-        "glúteo",
-        "ostra",  # clamshell exercise
-        "extensão de quadril",
-        "extensao de quadril",
     ],
     "Calves": [
         "calf raise",
@@ -345,9 +319,6 @@ EXERCISE_KEYWORDS = {
         "single leg calf",
         "tibialis raise",
         "calf extension",
-        # Portuguese
-        "panturrilha",
-        "elevação de panturrilha",
     ],
     "Chest": [
         "bench press",
@@ -376,12 +347,6 @@ EXERCISE_KEYWORDS = {
         "high cable fly",
         "chest dip",
         "landmine press",
-        # Portuguese
-        "supino",
-        "crucifixo",
-        "peitoral",
-        "flexão",
-        "flexao",
     ],
     "Back": [
         "deadlift",
@@ -420,14 +385,6 @@ EXERCISE_KEYWORDS = {
         "cable pullover",
         "dumbbell pullover",
         "row",
-        # Portuguese
-        "remada",
-        "puxada",
-        "barra fixa",
-        "terra",
-        "levantamento terra",
-        "dorsais",
-        "grande dorsal",
     ],
     "Shoulders": [
         "overhead press",
@@ -457,16 +414,6 @@ EXERCISE_KEYWORDS = {
         "dumbbell shrug",
         "farmer walk",
         "farmer carry",
-        # Portuguese
-        "desenvolvimento",
-        "elevação lateral",
-        "elevacao lateral",
-        "elevação frontal",
-        "elevacao frontal",
-        "ombro",
-        "ombros",
-        "deltóide",
-        "deltoide",
     ],
     "Biceps": [
         "bicep curl",
@@ -485,16 +432,6 @@ EXERCISE_KEYWORDS = {
         "ez bar curl",
         "ez-bar curl",
         "cross body curl",
-        # Portuguese
-        "rosca direta",
-        "rosca alternada",
-        "rosca concentrada",
-        "rosca martelo",
-        "rosca scott",
-        "rosca",
-        "martelo",
-        "bíceps",
-        "biceps",
     ],
     "Triceps": [
         "skull crusher",
@@ -514,17 +451,6 @@ EXERCISE_KEYWORDS = {
         "diamond push up",
         "tricep",
         "triceps",
-        # Portuguese
-        "tríceps",
-        "tríceps testa",
-        "tríceps corda",
-        "tríceps polia",
-        "extensão de tríceps",
-        "extensao de triceps",
-        "coice",
-        "testa",
-        "skullcrusher",  # variant spelling
-        "mergulho",  # dip
     ],
     "Core": [
         "plank",
@@ -558,20 +484,6 @@ EXERCISE_KEYWORDS = {
         "ab",
         "core",
         "flutter kick",
-        # Portuguese
-        "abdominal",
-        "abdômen",
-        "abdomen",
-        "prancha",
-        "superman",
-        "hiperextensão",
-        "hiperextensao",
-        "oblíquo",
-        "obliquo",
-        "elevação de pernas",  # leg raise
-        "elevacao de pernas",
-        "escalador",  # mountain climber
-        "chute tesoura",  # scissors kick
     ],
     "Cardio": [
         "treadmill",
@@ -594,13 +506,6 @@ EXERCISE_KEYWORDS = {
         "skipping",
         "hiit",
         "cardio",
-        # Portuguese
-        "corrida",
-        "caminhada",
-        "bicicleta",
-        "esteira",
-        "aeróbico",
-        "aerobico",
     ],
     "Full Body": [
         "clean",
@@ -619,10 +524,6 @@ EXERCISE_KEYWORDS = {
         "renegade row",
         "devil press",
         "burpee",
-        # Portuguese
-        "arremesso",
-        "swing",
-        "levantamento olímpico",
     ],
 }
 
@@ -702,13 +603,13 @@ def unzip(path):
         z.extractall(out)
     for r, _, files in os.walk(out):
         for f in files:
-            if f.endswith(".xml") and "export" in f.lower():
+            if f.endswith(".xml") and "cda" not in f.lower():
                 return os.path.join(r, f)
     raise FileNotFoundError("export.xml not found")
 
 
 def parse_xml(xml_path, t0, t1):
-    print("🔍 Parsing Apple Health XML...")
+    print(f"🔍 Parsing Apple Health XML...")
     quantity = defaultdict(list)
     sleep_records = []
     workouts = []
@@ -763,7 +664,7 @@ def parse_xml(xml_path, t0, t1):
                         if stage is None:
                             try:
                                 stage = SLEEP_INT_MAP.get(int(float(raw_val)), "core")
-                            except Exception:
+                            except:
                                 stage = "core"
                         dur_min = (dt_end - dt_start).total_seconds() / 60
                         sleep_records.append(
@@ -798,17 +699,17 @@ def parse_xml(xml_path, t0, t1):
                             try:
                                 stats_hr_avg = float(ws.get("average", 0) or 0)
                                 stats_hr_max = float(ws.get("maximum", 0) or 0)
-                            except Exception:
+                            except:
                                 pass
                         elif ws_type == "HKQuantityTypeIdentifierRunningPower":
                             try:
                                 stats_power = float(ws.get("average", 0) or 0)
-                            except Exception:
+                            except:
                                 pass
                         elif ws_type == "HKQuantityTypeIdentifierRunningCadence":
                             try:
                                 stats_cadence = float(ws.get("average", 0) or 0)
-                            except Exception:
+                            except:
                                 pass
                     # Parse MetadataEntry for elevation, METs, weather
                     avg_mets = elev_asc = None
@@ -818,12 +719,12 @@ def parse_xml(xml_path, t0, t1):
                         if k == "HKAverageMETs":
                             try:
                                 avg_mets = float(v.split()[0])
-                            except Exception:
+                            except:
                                 pass
                         elif k == "HKElevationAscended":
                             try:
                                 elev_asc = float(v.split()[0]) / 100.0  # cm → m
-                            except Exception:
+                            except:
                                 pass
                     workouts.append(
                         {
@@ -853,7 +754,7 @@ def parse_xml(xml_path, t0, t1):
                     if t0 <= dt <= t1:
                         v = float(elem.get("value", 0) or 0)
                         quantity["afib_burden"].append({"date": dt, "value": v})
-                except Exception:
+                except:
                     pass
             # Mindful sessions (category type — duration from start/end)
             elif rtype == "HKCategoryTypeIdentifierMindfulSession":
@@ -863,7 +764,7 @@ def parse_xml(xml_path, t0, t1):
                     if t0 <= dt_s <= t1:
                         dur_m = (dt_e - dt_s).total_seconds() / 60
                         quantity["mindful_min"].append({"date": dt_s, "value": dur_m})
-                except Exception:
+                except:
                     pass
             elem.clear()
 
@@ -905,7 +806,7 @@ def parse_xml(xml_path, t0, t1):
 def parse_fitbod(path, t0, t1):
     if not path or not os.path.exists(path):
         return None
-    print("💪 Parsing Fitbod CSV...")
+    print(f"💪 Parsing Fitbod CSV...")
     df = pd.read_csv(path)
     df.columns = df.columns.str.strip()
     renames = {
@@ -923,7 +824,9 @@ def parse_fitbod(path, t0, t1):
         "Distance(m)": "distance_m",
     }
     df = df.rename(columns={k: v for k, v in renames.items() if k in df.columns})
-    df["date"] = pd.to_datetime(df["date"], errors="coerce", utc=True).dt.tz_convert(None)
+    df["date"] = pd.to_datetime(df["date"], errors="coerce").pipe(
+        lambda s: s.dt.tz_convert(None) if s.dt.tz is not None else s
+    )
     df = df.dropna(subset=["date"])
     df = df[(df["date"] >= t0) & (df["date"] <= t1)]
     for col in ["weight_kg", "reps", "duration_s"]:
@@ -991,12 +894,6 @@ def build_daily(dfs, sleep_df, workout_df, t0, t1):
         if "weight_kg" in D.columns and "body_fat_pct" in D.columns:
             D["lean_mass_kg"] = D["weight_kg"] * (1 - D["body_fat_pct"])
 
-    # Fix wrist_temp_delta: Apple exports absolute sleeping temperature (~34–35°C);
-    # subtract a 28-day rolling baseline to convert to true delta (±0.5°C range)
-    if "wrist_temp_delta" in D.columns and D["wrist_temp_delta"].notna().any():
-        baseline = D["wrist_temp_delta"].rolling(28, min_periods=3).mean()
-        D["wrist_temp_delta"] = D["wrist_temp_delta"] - baseline
-
     # ─ Sleep aggregation ─
     if not sleep_df.empty:
         # Assign sleep to the morning after (sleep date = wake-up date)
@@ -1011,10 +908,10 @@ def build_daily(dfs, sleep_df, workout_df, t0, t1):
         for stage in ["rem", "core", "deep", "awake"]:
             s = sd[sd["stage"] == stage].groupby("sleep_date")["duration_min"].sum()
             D[f"sleep_{stage}_min"] = s
-        # Total sleep — min_count=1 preserves NaN on nights with no stage data
+        # Total sleep
         D["sleep_total_min"] = D[
             ["sleep_rem_min", "sleep_core_min", "sleep_deep_min"]
-        ].sum(axis=1, min_count=1)
+        ].sum(axis=1)
         D["sleep_awake_min"] = D.get("sleep_awake_min", pd.Series(dtype=float))
         # Sleep efficiency
         inbed = sd[sd["stage"] == "inbed"].groupby("sleep_date")["duration_min"].sum()
@@ -1025,13 +922,11 @@ def build_daily(dfs, sleep_df, workout_df, t0, t1):
             np.nan,
         )
 
-    # ─ Daily workout load (TRIMP proxy: duration_min × METs) for ACWR ─
+    # ─ Daily workout load (sum active cal) for ACWR ─
     if not workout_df.empty:
         wdf = workout_df.copy()
         wdf["day"] = wdf["date"].dt.normalize()
-        wdf["mets"] = wdf["avg_mets"].fillna(6.0)
-        wdf["load"] = wdf["duration_min"] * wdf["mets"]
-        daily_load = wdf.groupby("day")["load"].sum()
+        daily_load = wdf.groupby("day")["calories"].sum()
         D["workout_load"] = daily_load
 
     # ─ Rolling averages ─
@@ -1067,19 +962,13 @@ def build_daily(dfs, sleep_df, workout_df, t0, t1):
         "walk_steadiness",
         "walk_speed_mps",
         "walk_asymmetry",
-        "walk_step_m",
-        "walk_dbl_support",
-        "stair_up_mps",
-        "stair_dn_mps",
         # New v4 wellness
         "daylight_min",
         "mindful_min",
         "flights",
         "steps",
         "active_cal",
-        "physical_effort",
-        "distance_km",
-        "bmi",
+        "walk_dbl_support",
     ]
     for c in roll_cols:
         if c in D.columns:
@@ -1187,25 +1076,18 @@ def annotate(ax, series, color, unit=""):
         return
     s = series.dropna()
     x = np.arange(len(s))
-    ax.plot(s.index, sl * x + ic, "--", color=color, alpha=0.45, lw=1.2)
+    ax.plot(s.index, sl * x + ic, "--", color=color, alpha=0.4, lw=1.2)
     pw = sl * 7
-    if abs(pw) < 0.01:
-        direction = "Stable"
-    elif pw > 0:
-        direction = "Trending up"
-    else:
-        direction = "Trending down"
-    sig = " (significant)" if p and p < 0.05 else ""
-    label = f"{direction}{sig}\n{pw:+.2f}{unit}/wk"
+    sig = "✓" if p and p < 0.05 else "~"
     ax.text(
-        0.03,
+        0.02,
         0.97,
-        label,
+        f"{sig} {pw:+.2f}{unit}/wk  R²={r2:.2f}",
         transform=ax.transAxes,
         va="top",
-        fontsize=9,
+        fontsize=7.5,
         color=color,
-        bbox=dict(boxstyle="round,pad=0.3", fc="white", ec=color, alpha=0.9, lw=1.2),
+        bbox=dict(boxstyle="round,pad=0.25", fc=C["card"], ec=color, alpha=0.85),
     )
 
 
@@ -1216,7 +1098,7 @@ def fmt_x(ax, freq="month"):
     else:
         ax.xaxis.set_major_locator(mdates.WeekdayLocator(byweekday=0, interval=2))
         ax.xaxis.set_major_formatter(mdates.DateFormatter("%d %b"))
-    plt.setp(ax.xaxis.get_majorticklabels(), rotation=28, ha="right", fontsize=9)
+    plt.setp(ax.xaxis.get_majorticklabels(), rotation=28, ha="right", fontsize=7)
 
 
 def scatter_line(ax, daily, col, color, label=""):
@@ -1229,50 +1111,19 @@ def scatter_line(ax, daily, col, color, label=""):
         ax.plot(daily.index, daily[s7], color=color, lw=2.1, label=label or col)
     else:
         ax.plot(daily.index, daily[col], color=color, lw=1.5, label=label or col)
-    s_for_fill = daily.get(s7, daily[col]).ffill()
-    valid_fill  = s_for_fill.dropna()
-    _baseline   = float(valid_fill.min()) if len(valid_fill) else 0
-    ax.fill_between(daily.index, s_for_fill, _baseline, alpha=0.10, color=color)
+    ax.fill_between(
+        daily.index,
+        daily.get(s7, daily[col]).ffill(),
+        alpha=0.10,
+        color=color,
+    )
     return True
 
 
-SECTION_SUBTITLES = {
-    "RECOVERY": "HRV, resting HR and VO2 Max reveal how well your body is adapting to training load.",
-    "SLEEP":    "Sleep architecture shows whether you're getting restorative rest.",
-    "TRAINING": "Acute:Chronic Workload Ratio flags injury risk before it becomes a problem.",
-    "BODY":     "Lean mass trends are the clearest signal of whether your training is working.",
-    "STRENGTH": "Volume and estimated 1RM progression show where you're getting stronger.",
-    "CORR":     "Cross-metric correlations reveal which habits drive which outcomes.",
-    "RUNNING":  "Running biomechanics indicate efficiency and injury risk over time.",
-    "WELLNESS": "Daylight, mindfulness and activity rings — the lifestyle inputs that support performance.",
-    "WORKOUT":  "Per-session HR zones and VO2 classifications show training quality.",
-}
-
-
-def section_header(fig, title, sub="", key=None):
-    fig.suptitle(title, fontsize=17, fontweight="bold", color=C["text"], y=0.985)
-    subtitle = sub or (SECTION_SUBTITLES.get(key, "") if key else "")
-    if subtitle:
-        fig.text(0.5, 0.963, subtitle, ha="center", fontsize=10.5, color=C["sub"])
-
-
-def coach_box(ax, lines):
-    """Render a coaching analysis panel below a section's charts."""
-    ax.axis("off")
-    ax.set_facecolor(C["card"])
-    for spine in ax.spines.values():
-        spine.set_visible(False)
-    ax.plot([0.012, 0.012], [0.02, 0.98], color=C["accent"], lw=4,
-            transform=ax.transAxes, clip_on=False)
-    ax.text(0.025, 0.92, "COACH'S ANALYSIS", transform=ax.transAxes,
-            fontsize=12, fontweight="bold", color=C["accent"], va="top")
-    step = min(0.22, 0.82 / max(len(lines), 1))
-    y = 0.76
-    for bullet, txt in lines:
-        ax.text(0.025, y, f"{bullet}  {txt}", transform=ax.transAxes,
-                fontsize=12, color=C["text"], va="top",
-                multialignment="left")
-        y -= step
+def section_header(fig, title, sub=""):
+    fig.suptitle(title, fontsize=14, fontweight="bold", color=C["text"], y=0.985)
+    if sub:
+        fig.text(0.5, 0.963, sub, ha="center", fontsize=8.5, color=C["sub"])
 
 
 # ════════════════════════════════════════════════════════════
@@ -1282,19 +1133,15 @@ def coach_box(ax, lines):
 
 def plot_recovery_dashboard(D, out):
     S()
-    fig = plt.figure(figsize=(17, 24), facecolor=C["bg"])
+    fig = plt.figure(figsize=(20, 14), facecolor=C["bg"])
     section_header(
         fig,
         "APPLE WATCH ULTRA 2 — RECOVERY & VITALS DASHBOARD",
-        key="RECOVERY",
+        "Composite Recovery Score · HRV · Resting HR · VO2 Max · Wrist Temperature · HR Recovery",
     )
     gs = mgridspec.GridSpec(
-        4, 3, figure=fig,
-        height_ratios=[1, 1, 1, 0.45],
-        hspace=0.65, wspace=0.33,
-        top=0.93, bottom=0.03,
+        3, 3, figure=fig, hspace=0.52, wspace=0.35, top=0.93, bottom=0.05
     )
-    coach_ax = fig.add_subplot(gs[3, :])
 
     # ─ 1a: Recovery Score ─
     ax1 = fig.add_subplot(gs[0, :2])
@@ -1314,7 +1161,7 @@ def plot_recovery_dashboard(D, out):
         ax1.axhline(40, color=C["red"], lw=0.8, ls="--", alpha=0.5, label="Poor (40)")
         ax1.set_ylim(0, 100)
         ax1.set_ylabel("Score (0–100)")
-        ax1.legend(fontsize=9, loc="lower right")
+        ax1.legend(fontsize=7, loc="lower right")
         # Annotate average
         avg = rs.mean()
         ax1.text(
@@ -1324,7 +1171,7 @@ def plot_recovery_dashboard(D, out):
             transform=ax1.transAxes,
             ha="right",
             va="top",
-            fontsize=12,
+            fontsize=10,
             color=C["text"],
             fontweight="bold",
         )
@@ -1349,7 +1196,7 @@ def plot_recovery_dashboard(D, out):
     ax2.set_title("Heart Rate Variability")
     ax2.set_ylabel("ms")
     ax2.grid(True, alpha=0.2)
-    ax2.legend(fontsize=9)
+    ax2.legend(fontsize=7)
     fmt_x(ax2, "week")
 
     # ─ 1c: Resting HR ─
@@ -1359,7 +1206,7 @@ def plot_recovery_dashboard(D, out):
     ax3.set_title("Resting Heart Rate")
     ax3.set_ylabel("bpm")
     ax3.grid(True, alpha=0.2)
-    ax3.legend(fontsize=9)
+    ax3.legend(fontsize=7)
     fmt_x(ax3, "week")
 
     # ─ 1d: VO2 Max ─
@@ -1369,7 +1216,7 @@ def plot_recovery_dashboard(D, out):
     ax4.set_title("VO2 Max")
     ax4.set_ylabel("mL/kg/min")
     ax4.grid(True, alpha=0.2)
-    ax4.legend(fontsize=9)
+    ax4.legend(fontsize=7)
     fmt_x(ax4, "week")
 
     # ─ 1e: Wrist Temperature (Watch Ultra 2 exclusive) ─
@@ -1385,7 +1232,7 @@ def plot_recovery_dashboard(D, out):
         ax5.axhspan(0.5, 3, alpha=0.07, color=C["orange"], label="Elevated")
         ax5.axhspan(-3, -0.5, alpha=0.07, color=C["cyan"], label="Below avg")
         ax5.set_ylabel("°C delta from baseline")
-        ax5.legend(fontsize=9)
+        ax5.legend(fontsize=7)
     else:
         ax5.text(
             0.5,
@@ -1413,7 +1260,7 @@ def plot_recovery_dashboard(D, out):
             25, color=C["orange"], lw=0.8, ls="--", alpha=0.6, label="Min healthy"
         )
         ax6.set_ylabel("bpm drop in 1 min")
-        ax6.legend(fontsize=9)
+        ax6.legend(fontsize=7)
     else:
         ax6.text(
             0.5,
@@ -1453,54 +1300,28 @@ def plot_recovery_dashboard(D, out):
     ax7.grid(True, alpha=0.2)
     fmt_x(ax7, "week")
 
-    # ─ 1h: Respiratory Rate ─
+    # ─ 1h: Noise exposure ─
     ax8 = fig.add_subplot(gs[2, 2])
-    if "resp_rate" in D.columns and D["resp_rate"].notna().any():
-        rr = D["resp_rate"].dropna()
-        rr7 = D.get("resp_rate_7d", D["resp_rate"]).dropna()
-        ax8.plot(rr.index, rr.values, ".", color=C["cyan"], alpha=0.35, ms=3)
-        ax8.plot(rr7.index, rr7.values, color=C["cyan"], lw=2, label="7d avg")
-        ax8.fill_between(rr7.index, rr7.values, alpha=0.12, color=C["cyan"])
-        # Reference zones: 12–20 bpm normal, >20 stress/illness
-        ax8.axhspan(12, 20, alpha=0.06, color=C["green"])
-        ax8.axhline(12, color=C["green"], lw=0.8, ls="--", alpha=0.7, label="Normal 12–20")
-        ax8.axhline(20, color=C["orange"], lw=0.8, ls="--", alpha=0.7, label="Elevated >20")
-        ax8.set_ylabel("breaths/min")
-        ax8.legend(fontsize=9)
-        annotate(ax8, rr7, C["cyan"], "br/min")
+    if "noise_db" in D.columns and D["noise_db"].notna().any():
+        ax8.fill_between(D.index, D["noise_db"], alpha=0.2, color=C["orange"])
+        ax8.plot(D.index, D["noise_db"], color=C["orange"], lw=1.5)
+        ax8.axhline(70, color=C["yellow"], lw=1, ls="--", alpha=0.8, label="Safe <70dB")
+        ax8.axhline(80, color=C["red"], lw=1, ls="--", alpha=0.8, label="Risk >80dB")
+        ax8.set_ylabel("dB")
+        ax8.legend(fontsize=7)
     else:
         ax8.text(
             0.5,
             0.5,
-            "No respiratory rate data",
+            "No noise data",
             transform=ax8.transAxes,
             ha="center",
             va="center",
             color=C["sub"],
         )
-    ax8.set_title("Respiratory Rate (during Sleep)")
+    ax8.set_title("Environmental Noise Exposure")
     ax8.grid(True, alpha=0.2)
     fmt_x(ax8, "week")
-
-    # ─ Coach strip ─
-    coach_lines = []
-    hrv_avg = D["hrv"].dropna().mean() if "hrv" in D.columns and D["hrv"].notna().any() else None
-    rhr_avg = D["rhr"].dropna().mean() if "rhr" in D.columns and D["rhr"].notna().any() else None
-    vo2_avg = D["vo2max"].dropna().mean() if "vo2max" in D.columns and D["vo2max"].notna().any() else None
-    if hrv_avg:
-        status = "excellent" if hrv_avg > 60 else "adequate" if hrv_avg > 40 else "low"
-        rec = "Maintain current recovery habits." if status == "excellent" else "Prioritize sleep and reduce training load on back-to-back hard days."
-        coach_lines.append(("▶", f"Average HRV of {hrv_avg:.0f} ms is {status}. {rec}"))
-    if rhr_avg:
-        rhr_status = "well-trained" if rhr_avg < 55 else "normal" if rhr_avg < 70 else "elevated"
-        rec = "Good aerobic base." if rhr_status == "well-trained" else "Focus on Zone 2 aerobic work to lower resting baseline."
-        coach_lines.append(("→", f"Resting HR of {rhr_avg:.0f} bpm is {rhr_status}. {rec}"))
-    if vo2_avg:
-        vo2_status = "excellent" if vo2_avg >= 52 else "good" if vo2_avg >= 43 else "average"
-        coach_lines.append(("→", f"VO2 Max of {vo2_avg:.1f} mL/kg/min is {vo2_status}. {'Keep building aerobic base with regular Zone 2 sessions.' if vo2_status != 'excellent' else 'Elite aerobic capacity — maintain with consistent training.'}"))
-    if not coach_lines:
-        coach_lines.append(("▶", "Insufficient recovery data for this period. Enable Sleep tracking and wear your watch during workouts."))
-    coach_box(coach_ax, coach_lines)
 
     path = os.path.join(out, "s01_recovery_dashboard.png")
     plt.savefig(path, dpi=150, bbox_inches="tight", facecolor=C["bg"])
@@ -1516,19 +1337,15 @@ def plot_recovery_dashboard(D, out):
 
 def plot_sleep(D, sleep_df, out):
     S()
-    fig = plt.figure(figsize=(17, 24), facecolor=C["bg"])
+    fig = plt.figure(figsize=(20, 14), facecolor=C["bg"])
     section_header(
         fig,
         "SLEEP ARCHITECTURE  (Apple Watch Ultra 2)",
-        key="SLEEP",
+        "REM · Core · Deep · Awake · Efficiency · Wrist Temperature correlation",
     )
     gs = mgridspec.GridSpec(
-        4, 3, figure=fig,
-        height_ratios=[1, 1, 1, 0.45],
-        hspace=0.65, wspace=0.33,
-        top=0.93, bottom=0.03,
+        3, 3, figure=fig, hspace=0.55, wspace=0.35, top=0.93, bottom=0.05
     )
-    coach_ax = fig.add_subplot(gs[3, :])
 
     sleep_cols = ["sleep_rem_min", "sleep_core_min", "sleep_deep_min"]
     has_sleep = any(c in D.columns and D[c].notna().any() for c in sleep_cols)
@@ -1539,7 +1356,7 @@ def plot_sleep(D, sleep_df, out):
         resamp = (
             D[sleep_cols + ["sleep_awake_min"]]
             .resample("W-MON")
-            .mean()
+            .mean(numeric_only=True)
             .dropna(how="all")
         )
         stage_colors = [
@@ -1573,7 +1390,7 @@ def plot_sleep(D, sleep_df, out):
         ax1.axhline(8, color=C["green"], lw=0.8, ls="--", alpha=0.5, label="8h ideal")
         ax1.set_ylabel("Hours")
         ax1.set_title("Weekly Sleep Stages (Stacked)")
-        ax1.legend(ncol=5, fontsize=9, loc="upper left")
+        ax1.legend(ncol=5, fontsize=7, loc="upper left")
         ax1.grid(True, alpha=0.2, axis="y")
     else:
         ax1.text(
@@ -1584,7 +1401,7 @@ def plot_sleep(D, sleep_df, out):
             ha="center",
             va="center",
             color=C["sub"],
-            fontsize=13,
+            fontsize=11,
         )
         ax1.axis("off")
     fmt_x(ax1)
@@ -1628,7 +1445,7 @@ def plot_sleep(D, sleep_df, out):
             90, color=C["yellow"], lw=0.8, ls="--", alpha=0.6, label="90min optimal"
         )
         ax3.set_ylabel("Minutes")
-        ax3.legend(fontsize=9)
+        ax3.legend(fontsize=7)
     ax3.set_title("REM Sleep")
     ax3.grid(True, alpha=0.2)
     fmt_x(ax3, "week")
@@ -1647,7 +1464,7 @@ def plot_sleep(D, sleep_df, out):
             60, color=C["yellow"], lw=0.8, ls="--", alpha=0.6, label="60min optimal"
         )
         ax4.set_ylabel("Minutes")
-        ax4.legend(fontsize=9)
+        ax4.legend(fontsize=7)
     ax4.set_title("Deep Sleep")
     ax4.grid(True, alpha=0.2)
     fmt_x(ax4, "week")
@@ -1663,7 +1480,7 @@ def plot_sleep(D, sleep_df, out):
         ax5.bar(eff.index, eff.values, width=1, color=colors_eff, alpha=0.7)
         ax5.axhline(85, color=C["green"], lw=1, ls="--", label="Good >85%")
         ax5.set_ylabel("%")
-        ax5.legend(fontsize=9)
+        ax5.legend(fontsize=7)
         ax5.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0f}%"))
     else:
         ax5.text(
@@ -1690,7 +1507,7 @@ def plot_sleep(D, sleep_df, out):
         ax6.axhline(7, color=C["yellow"], lw=0.8, ls="--", label="7h goal")
         ax6.axhline(8, color=C["green"], lw=0.8, ls="--", alpha=0.6, label="8h ideal")
         ax6.set_ylabel("Hours")
-        ax6.legend(fontsize=9)
+        ax6.legend(fontsize=7)
     ax6.set_title("Total Sleep Duration")
     ax6.grid(True, alpha=0.2)
     fmt_x(ax6, "week")
@@ -1720,7 +1537,7 @@ def plot_sleep(D, sleep_df, out):
                 f"r={r:.2f}, p={'<.001' if p < 0.001 else f'{p:.3f}'}",
                 transform=ax7.transAxes,
                 color=C["green"],
-                fontsize=12,
+                fontsize=8,
             )
     else:
         ax7.text(
@@ -1770,23 +1587,6 @@ def plot_sleep(D, sleep_df, out):
     ax8.set_title("Sleep Stages by Weekday (avg min)")
     ax8.set_ylabel("")
 
-    # ─ Coach strip ─
-    coach_lines = []
-    total_avg = D["sleep_total_min"].dropna().mean() / 60 if "sleep_total_min" in D.columns and D["sleep_total_min"].notna().any() else None
-    rem_avg = D["sleep_rem_min"].dropna().mean() if "sleep_rem_min" in D.columns and D["sleep_rem_min"].notna().any() else None
-    deep_avg = D["sleep_deep_min"].dropna().mean() if "sleep_deep_min" in D.columns and D["sleep_deep_min"].notna().any() else None
-    eff_avg = D["sleep_efficiency"].dropna().mean() * 100 if "sleep_efficiency" in D.columns and D["sleep_efficiency"].notna().any() else None
-    if total_avg:
-        s_status = "ideal" if total_avg >= 7.5 else "adequate" if total_avg >= 6.5 else "insufficient"
-        coach_lines.append(("▶", f"Average {total_avg:.1f}h of sleep per night is {s_status}. {'Protect this — it directly supports recovery and lean mass gains.' if s_status == 'ideal' else 'Aim for 7.5–9h by moving bedtime earlier rather than waking later.'}"))
-    if rem_avg and deep_avg:
-        coach_lines.append(("→", f"REM averages {rem_avg:.0f} min and Deep sleep {deep_avg:.0f} min per night. {'Both are in healthy ranges.' if rem_avg >= 90 and deep_avg >= 60 else 'Limit alcohol and late caffeine to protect deep and REM stages.'}"))
-    if eff_avg:
-        coach_lines.append(("→", f"Sleep efficiency of {eff_avg:.0f}% is {'good' if eff_avg >= 85 else 'below target'}. {'Keep consistent sleep/wake times.' if eff_avg >= 85 else 'Reduce time in bed awake — get up if you cannot sleep within 20 min.'}"))
-    if not coach_lines:
-        coach_lines.append(("▶", "Enable Sleep tracking in the Apple Watch app and wear your watch to bed for full sleep stage data."))
-    coach_box(coach_ax, coach_lines)
-
     path = os.path.join(out, "s02_sleep.png")
     plt.savefig(path, dpi=150, bbox_inches="tight", facecolor=C["bg"])
     plt.close()
@@ -1801,19 +1601,15 @@ def plot_sleep(D, sleep_df, out):
 
 def plot_training_load(D, workout_df, out):
     S()
-    fig = plt.figure(figsize=(17, 24), facecolor=C["bg"])
+    fig = plt.figure(figsize=(20, 13), facecolor=C["bg"])
     section_header(
         fig,
         "TRAINING LOAD & PERIODIZATION",
-        key="TRAINING",
+        "ACWR · Acute/Chronic Workload · Activity Rings · Caloric Output · Load Trend",
     )
     gs = mgridspec.GridSpec(
-        4, 3, figure=fig,
-        height_ratios=[1, 1, 1, 0.45],
-        hspace=0.65, wspace=0.33,
-        top=0.93, bottom=0.03,
+        3, 3, figure=fig, hspace=0.52, wspace=0.35, top=0.93, bottom=0.05
     )
-    coach_ax = fig.add_subplot(gs[3, :])
 
     # ─ 3a: ACWR ribbon ─
     ax1 = fig.add_subplot(gs[0, :])
@@ -1852,7 +1648,7 @@ def plot_training_load(D, workout_df, out):
         ax1.set_ylim(0, 2.5)
         h1, l1 = ax1.get_legend_handles_labels()
         h2, l2 = ax1_twin.get_legend_handles_labels()
-        ax1.legend(h1 + h2, l1 + l2, ncol=5, fontsize=9, loc="upper left")
+        ax1.legend(h1 + h2, l1 + l2, ncol=5, fontsize=7, loc="upper left")
     else:
         ax1.text(
             0.5,
@@ -1887,7 +1683,7 @@ def plot_training_load(D, workout_df, out):
             label=f"Avg {wkly.mean():.0f}",
         )
         ax2.set_ylabel("Cal/week")
-        ax2.legend(fontsize=9)
+        ax2.legend(fontsize=7)
     ax2.set_title("Weekly Active Calories")
     ax2.grid(True, alpha=0.2, axis="y")
     fmt_x(ax2)
@@ -1909,7 +1705,7 @@ def plot_training_load(D, workout_df, out):
             plt.FuncFormatter(lambda x, _: f"{x / 1000:.0f}k")
         )
         ax3.set_ylabel("Steps/day (weekly avg)")
-        ax3.legend(fontsize=9)
+        ax3.legend(fontsize=7)
     ax3.set_title("Daily Steps (Weekly Avg)")
     ax3.grid(True, alpha=0.2, axis="y")
     fmt_x(ax3)
@@ -1928,17 +1724,18 @@ def plot_training_load(D, workout_df, out):
         )
         ax4.axhline(150, color=C["yellow"], lw=1.5, ls="--", label="WHO 150min/wk")
         ax4.set_ylabel("Minutes")
-        ax4.legend(fontsize=9)
+        ax4.legend(fontsize=7)
     ax4.set_title("Weekly Exercise Minutes")
     ax4.grid(True, alpha=0.2, axis="y")
     fmt_x(ax4)
 
-    # ─ 3e: Workout type weekly heatmap (condensed to 1 column) ─
-    ax5 = fig.add_subplot(gs[2, 0])
+    # ─ 3e: Workout type weekly heatmap ─
+    ax5 = fig.add_subplot(gs[2, :2])
     if not workout_df.empty:
         wdf = workout_df.copy()
         wdf["week"] = wdf["date"].dt.to_period("W").apply(lambda r: r.start_time)
-        top_types = wdf["type"].value_counts().head(4).index
+        wdf["weekday"] = wdf["date"].dt.day_name()
+        top_types = wdf["type"].value_counts().head(6).index
         wdf["type_group"] = wdf["type"].apply(
             lambda x: x if x in top_types else "Other"
         )
@@ -1958,87 +1755,41 @@ def plot_training_load(D, workout_df, out):
             linecolor=C["bg"],
             annot=True,
             fmt=".0f",
-            annot_kws={"size": 6},
-            cbar=False,
+            annot_kws={"size": 6.5},
+            cbar_kws={"label": "Minutes"},
         )
         ax5.set_xlabel("Week")
         ax5.set_ylabel("")
         ax5.tick_params(colors=C["sub"], labelsize=7)
-    ax5.set_title("Weekly Minutes by Type")
+    ax5.set_title("Weekly Workout Minutes by Type")
 
-    # ─ 3f: Daily Distance Trend ─
-    ax6 = fig.add_subplot(gs[2, 1])
-    if "distance_km" in D.columns and D["distance_km"].notna().any():
-        dist = D["distance_km"]
-        dist7 = dist.rolling(7, min_periods=2).mean()
-        ax6.fill_between(dist.index, dist7, alpha=0.18, color=C["teal"])
-        ax6.plot(dist.index, dist7, color=C["teal"], lw=2, label="7d avg")
-        ax6.plot(dist.index, dist, ".", color=C["teal"], alpha=0.2, ms=2)
-        # Weekly avg reference
-        dist_wkly_avg = dist.resample("W-MON").sum().mean() / 7
-        ax6.axhline(dist_wkly_avg, color=C["yellow"], lw=1.2, ls="--",
-                    label=f"Avg {dist_wkly_avg:.1f}km")
-        annotate(ax6, dist7.dropna(), C["teal"], "km")
-        ax6.set_ylabel("km/day")
-        ax6.legend(fontsize=9)
-    else:
-        ax6.text(0.5, 0.5, "No distance data", transform=ax6.transAxes,
-                 ha="center", va="center", color=C["sub"])
-    ax6.set_title("Daily Distance (Walking + Running)")
-    ax6.grid(True, alpha=0.2)
-    fmt_x(ax6)
-
-    # ─ 3g: Physical Effort / MET Score ─
-    ax7 = fig.add_subplot(gs[2, 2])
-    if "physical_effort" in D.columns and D["physical_effort"].notna().any():
-        ef = D["physical_effort"]
-        ef7 = ef.rolling(7, min_periods=2).mean()
-        # Color bars by intensity: <2=sedentary, 2–3=light, 3–4=moderate, ≥4=vigorous
-        bar_colors = [
-            C["red"] if v < 2 else C["yellow"] if v < 3 else C["orange"] if v < 4 else C["green"]
-            for v in ef.fillna(0)
+    # ─ 3f: Consistency ring fill ─
+    ax6 = fig.add_subplot(gs[2, 2])
+    if not workout_df.empty:
+        # How many days per week had a workout?
+        wdf = workout_df.copy()
+        wdf["week"] = wdf["date"].dt.to_period("W").apply(lambda r: r.start_time)
+        wdf["day"] = wdf["date"].dt.normalize()
+        days_per_week = wdf.groupby("week")["day"].nunique()
+        colors_c = [
+            C["green"] if v >= 4 else C["yellow"] if v >= 2 else C["red"]
+            for v in days_per_week
         ]
-        ax7.bar(ef.index, ef.values, width=1, color=bar_colors, alpha=0.55, edgecolor="none")
-        ax7.plot(ef.index, ef7, color=C["accent"], lw=2, label="7d avg")
-        # Reference lines
-        for level, label, color in [(2, "Light", C["yellow"]), (3, "Moderate", C["orange"]),
-                                    (4, "Vigorous", C["green"])]:
-            ax7.axhline(level, color=color, lw=0.8, ls="--", alpha=0.7)
-            ax7.text(ef.index[-1], level + 0.05, label, ha="right", fontsize=12, color=color)
-        ax7.set_ylabel("MET score")
-        ax7.legend(fontsize=9)
-    else:
-        ax7.text(0.5, 0.5, "No physical effort data", transform=ax7.transAxes,
-                 ha="center", va="center", color=C["sub"])
-    ax7.set_title("Physical Effort (Daily MET Score)")
-    ax7.grid(True, alpha=0.2)
-    fmt_x(ax7)
-
-    # ─ Coach strip ─
-    coach_lines = []
-    if "acwr" in D.columns and D["acwr"].notna().any():
-        acwr = D["acwr"].dropna()
-        acwr_avg = acwr.mean()
-        overreach_days = int((acwr > 1.3).sum())
-        underreach_days = int((acwr < 0.8).sum())
-        acwr_status = "in the optimal zone" if 0.8 <= acwr_avg <= 1.3 else ("elevated — overreaching risk" if acwr_avg > 1.3 else "low — undertrained")
-        coach_lines.append(("▶", f"ACWR averaged {acwr_avg:.2f} ({acwr_status}). {overreach_days} day(s) above 1.3 (injury-risk zone). Build load ≤10% per week."))
-        if underreach_days > 7:
-            coach_lines.append(("→", f"{underreach_days} days below ACWR 0.8 — schedule a structured reload week to avoid detraining."))
-    if "physical_effort" in D.columns and D["physical_effort"].notna().any():
-        ef_avg = D["physical_effort"].dropna().mean()
-        ef_status = "vigorous" if ef_avg >= 4 else "moderate" if ef_avg >= 3 else "light" if ef_avg >= 2 else "sedentary"
-        coach_lines.append(("→", f"Average physical effort of {ef_avg:.2f} METs is {ef_status}. {'Good daily activity level.' if ef_avg >= 3 else 'Increase daily movement — even light walking raises METs meaningfully.'}"))
-    if "distance_km" in D.columns and D["distance_km"].notna().any():
-        dist_wkly = D["distance_km"].resample("W-MON").sum().mean()
-        coach_lines.append(("→", f"Average weekly distance: {dist_wkly:.1f} km. {'Strong aerobic foundation.' if dist_wkly >= 30 else 'Aim for 30+ km/week combining walking and running for cardio health.'}"))
-    if not workout_df.empty and not coach_lines:
-        wdf_days = max((workout_df["date"].max() - workout_df["date"].min()).days, 1) if "date" in workout_df.columns else 30
-        freq = len(workout_df) / max(wdf_days / 7, 1)
-        coach_lines.append(("▶", f"Training frequency: {freq:.1f} sessions/week. {'Good consistency.' if freq >= 3 else 'Target 3–5 sessions/week for meaningful adaptation.'}"))
-    if not coach_lines:
-        coach_lines.append(("▶", "No training load data found. Log workouts on Apple Watch to unlock ACWR tracking."))
-    coach_box(coach_ax, coach_lines)
+        ax6.bar(
+            days_per_week.index,
+            days_per_week.values,
+            width=5,
+            color=colors_c,
+            alpha=0.85,
+            edgecolor=C["bg"],
+        )
+        ax6.axhline(4, color=C["green"], lw=1, ls="--", label="4d/wk goal")
+        ax6.set_ylabel("Active days/week")
+        ax6.legend(fontsize=7)
+        ax6.set_ylim(0, 7)
+    ax6.set_title("Workout Days per Week")
+    ax6.grid(True, alpha=0.2, axis="y")
+    fmt_x(ax6)
 
     path = os.path.join(out, "s03_training_load.png")
     plt.savefig(path, dpi=150, bbox_inches="tight", facecolor=C["bg"])
@@ -2054,19 +1805,15 @@ def plot_training_load(D, workout_df, out):
 
 def plot_body_composition(D, out):
     S()
-    fig = plt.figure(figsize=(17, 24), facecolor=C["bg"])
+    fig = plt.figure(figsize=(20, 13), facecolor=C["bg"])
     section_header(
         fig,
         "BODY COMPOSITION (Withings Scale + Apple Health)",
-        key="BODY",
+        "Weight · Lean Mass · Body Fat · BMI · Segmental Muscle · Visceral Fat",
     )
     gs = mgridspec.GridSpec(
-        4, 3, figure=fig,
-        height_ratios=[1, 1, 1, 0.45],
-        hspace=0.65, wspace=0.33,
-        top=0.93, bottom=0.03,
+        3, 3, figure=fig, hspace=0.52, wspace=0.35, top=0.93, bottom=0.05
     )
-    coach_ax = fig.add_subplot(gs[3, :])
 
     # ─ 4a: Weight + Lean Mass ─
     ax1 = fig.add_subplot(gs[0, :2])
@@ -2075,7 +1822,7 @@ def plot_body_composition(D, out):
     if "lean_mass_kg_7d" in D.columns:
         annotate(ax1, D["lean_mass_kg_7d"].dropna(), C["green"], "kg")
     ax1.set_ylabel("kg")
-    ax1.legend(ncol=2, fontsize=9)
+    ax1.legend(ncol=2, fontsize=7)
     ax1.grid(True, alpha=0.2)
     ax1.set_title("Body Weight & Lean Mass")
     fmt_x(ax1)
@@ -2087,8 +1834,7 @@ def plot_body_composition(D, out):
         bf7 = D.get("body_fat_pct_7d", D["body_fat_pct"]) * 100
         ax2.plot(D.index, bf, ".", color=C["orange"], alpha=0.2, ms=2.5)
         ax2.plot(D.index, bf7, color=C["orange"], lw=2)
-        _bf_min = float(bf7.dropna().min()) if bf7.dropna().any() else 0
-        ax2.fill_between(D.index, bf7, _bf_min, alpha=0.12, color=C["orange"])
+        ax2.fill_between(D.index, bf7, alpha=0.12, color=C["orange"])
         annotate(ax2, bf7.dropna(), C["orange"], "%")
         ax2.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.1f}%"))
     ax2.set_title("Body Fat %")
@@ -2111,7 +1857,7 @@ def plot_body_composition(D, out):
                 v + (0.03 if v >= 0 else -0.09),
                 f"{v:+.2f}",
                 ha="center",
-                fontsize=9,
+                fontsize=7.5,
                 color=C["text"],
             )
         ax3.set_ylabel("Δ kg")
@@ -2140,7 +1886,7 @@ def plot_body_composition(D, out):
         ax4.barh(seg_labels, seg_vals, color=seg_colors, alpha=0.85, edgecolor=C["bg"])
         for i, v in enumerate(seg_vals):
             ax4.text(
-                v + 0.02, i, f"{v:.2f}kg", va="center", fontsize=12, color=C["text"]
+                v + 0.02, i, f"{v:.2f}kg", va="center", fontsize=8, color=C["text"]
             )
         ax4.set_xlabel("kg")
     else:
@@ -2169,7 +1915,7 @@ def plot_body_composition(D, out):
             "<12 Healthy",
             transform=ax5.transAxes,
             ha="right",
-            fontsize=9,
+            fontsize=7,
             color=C["green"],
         )
     else:
@@ -2207,71 +1953,38 @@ def plot_body_composition(D, out):
     ax6.grid(True, alpha=0.2)
     fmt_x(ax6, "week")
 
-    # ─ 4f: BMI trend with WHO reference bands ─
+    # ─ 4f: Body water ─
     ax7 = fig.add_subplot(gs[2, 2])
-    if "bmi" in D.columns and D["bmi"].notna().any():
-        bmi = D["bmi"].dropna()
-        bmi7 = D.get("bmi_7d", D["bmi"]).dropna()
-        ax7.plot(bmi.index, bmi.values, ".", color=C["yellow"], alpha=0.3, ms=2.5)
-        ax7.plot(bmi7.index, bmi7.values, color=C["yellow"], lw=2, label="7d avg")
-        ax7.fill_between(bmi7.index, bmi7.values, alpha=0.10, color=C["yellow"])
-        # WHO reference bands
-        ax7.axhspan(0, 18.5, alpha=0.06, color=C["cyan"], label="Underweight <18.5")
-        ax7.axhspan(18.5, 25, alpha=0.07, color=C["green"], label="Normal 18.5–25")
-        ax7.axhspan(25, 30, alpha=0.06, color=C["orange"], label="Overweight 25–30")
-        ax7.axhspan(30, 60, alpha=0.06, color=C["red"], label="Obese ≥30")
-        # Limit y-axis to relevant range
-        bmi_min = max(bmi.min() - 2, 15)
-        bmi_max = min(bmi.max() + 2, 45)
-        ax7.set_ylim(bmi_min, bmi_max)
-        ax7.set_ylabel("kg/m²")
-        ax7.legend(fontsize=6, loc="upper right")
-        annotate(ax7, bmi7, C["yellow"], "")
+    if "water_pct" in D.columns and D["water_pct"].notna().any():
+        wt = D["water_pct"] * 100
+        wt7 = D.get("water_pct_7d", D["water_pct"]) * 100
+        ax7.plot(D.index, wt, ".", color=C["cyan"], alpha=0.25, ms=2.5)
+        ax7.plot(D.index, wt7, color=C["cyan"], lw=2)
+        ax7.fill_between(D.index, wt7, alpha=0.12, color=C["cyan"])
+        ax7.axhspan(45, 60, alpha=0.07, color=C["green"])
+        ax7.yaxis.set_major_formatter(plt.FuncFormatter(lambda v, _: f"{v:.0f}%"))
+        ax7.text(
+            0.98,
+            0.92,
+            "45–60% optimal",
+            transform=ax7.transAxes,
+            ha="right",
+            fontsize=7,
+            color=C["green"],
+        )
     else:
         ax7.text(
             0.5,
             0.5,
-            "No BMI data",
+            "No hydration data",
             transform=ax7.transAxes,
             ha="center",
             va="center",
             color=C["sub"],
         )
-    ax7.set_title("BMI Trend (WHO Reference Bands)")
+    ax7.set_title("Body Hydration %")
     ax7.grid(True, alpha=0.2)
     fmt_x(ax7, "week")
-
-    # ─ Coach strip ─
-    coach_lines = []
-    wt_s = D["weight_kg"].dropna() if "weight_kg" in D.columns else pd.Series()
-    bf_s = (D["body_fat_pct"].dropna() * 100) if "body_fat_pct" in D.columns and D["body_fat_pct"].notna().any() else pd.Series()
-    lm_s = D["lean_mass_kg"].dropna() if "lean_mass_kg" in D.columns else pd.Series()
-    if len(wt_s) >= 2 and len(lm_s) >= 2:
-        wt_delta = wt_s.iloc[-1] - wt_s.iloc[0]
-        lm_delta = lm_s.iloc[-1] - lm_s.iloc[0]
-        fat_delta = wt_delta - lm_delta
-        if abs(wt_delta) > 0.1:
-            if lm_delta > 0 and fat_delta <= 0:
-                verdict = "textbook body recomposition — gaining lean mass while losing fat"
-            elif lm_delta > 0 and fat_delta > 0:
-                verdict = "lean bulk — most gain is muscle but some fat was added"
-            elif lm_delta <= 0 and wt_delta < 0:
-                verdict = "fat loss phase, but monitor for lean mass preservation"
-            else:
-                verdict = "primarily fat gain — review caloric surplus and training intensity"
-            coach_lines.append(("▶", f"Weight changed {wt_delta:+.1f} kg; lean mass {lm_delta:+.1f} kg, fat {fat_delta:+.1f} kg. This is {verdict}."))
-    if len(bf_s) >= 2:
-        bf_last = bf_s.iloc[-1]
-        bf_status = "excellent" if bf_last < 15 else "athletic" if bf_last < 20 else "average" if bf_last < 25 else "above average"
-        coach_lines.append(("→", f"Current body fat of {bf_last:.1f}% is {bf_status}. {'Continue current approach.' if bf_status in ('excellent', 'athletic') else 'A modest caloric deficit with high-protein diet will drive fat loss without muscle loss.'}"))
-    bmi_s = D["bmi"].dropna() if "bmi" in D.columns and D["bmi"].notna().any() else pd.Series()
-    if len(bmi_s) >= 2:
-        bmi_last = bmi_s.iloc[-1]
-        bmi_status = "underweight" if bmi_last < 18.5 else "normal range" if bmi_last < 25 else "overweight" if bmi_last < 30 else "obese"
-        coach_lines.append(("→", f"BMI of {bmi_last:.1f} kg/m² is {bmi_status}. {'BMI is a screening tool — use body fat % and lean mass for a complete picture.' if bmi_status == 'normal range' else 'Focus on lean mass gain and fat loss; body fat % is a more precise goal metric than BMI alone.'}"))
-    if not coach_lines:
-        coach_lines.append(("▶", "Sync your Withings scale with Apple Health for body composition tracking."))
-    coach_box(coach_ax, coach_lines)
 
     path = os.path.join(out, "s04_body_composition.png")
     plt.savefig(path, dpi=150, bbox_inches="tight", facecolor=C["bg"])
@@ -2287,22 +2000,18 @@ def plot_body_composition(D, out):
 
 def plot_strength(fitbod_df, out):
     S()
-    fig = plt.figure(figsize=(17, 26), facecolor=C["bg"])
+    fig = plt.figure(figsize=(20, 16), facecolor=C["bg"])
     section_header(
         fig,
         "FITBOD STRENGTH PROGRESSION",
-        key="STRENGTH",
+        "Estimated 1RM · Progressive Overload · Volume by Muscle Group · PRs",
     )
     gs = mgridspec.GridSpec(
-        5, 3, figure=fig,
-        height_ratios=[1, 1, 1, 0.7, 0.45],
-        hspace=0.65, wspace=0.33,
-        top=0.93, bottom=0.03,
+        4, 3, figure=fig, hspace=0.58, wspace=0.38, top=0.93, bottom=0.04
     )
-    coach_ax = fig.add_subplot(gs[4, :])
 
     if fitbod_df is None or fitbod_df.empty:
-        ax = fig.add_subplot(gs[:4, :])
+        ax = fig.add_subplot(gs[:, :])
         ax.text(
             0.5,
             0.5,
@@ -2311,10 +2020,9 @@ def plot_strength(fitbod_df, out):
             ha="center",
             va="center",
             color=C["sub"],
-            fontsize=16,
+            fontsize=14,
         )
         ax.axis("off")
-        coach_box(coach_ax, [("▶", "Add a Fitbod CSV export (--fitbod flag) to unlock strength progression analysis.")])
         path = os.path.join(out, "s05_strength.png")
         plt.savefig(path, dpi=150, bbox_inches="tight", facecolor=C["bg"])
         plt.close()
@@ -2323,59 +2031,6 @@ def plot_strength(fitbod_df, out):
     df = fitbod_df.copy()
     df["day"] = df["date"].dt.normalize()
     df["week"] = df["date"].dt.to_period("W").apply(lambda r: r.start_time)
-
-    # ── Motor pattern grouping ──────────────────────────────────────────────
-    PATTERN_MAP = {
-        "Push": ["Chest", "Shoulders"],
-        "Pull": ["Back", "Arms"],
-        "Legs": ["Quads", "Hamstrings", "Glutes", "Calves"],
-        "Core": ["Core", "Full Body"],
-    }
-    df["pattern"] = df["muscle_group"].map(
-        {mg: pat for pat, muscles in PATTERN_MAP.items() for mg in muscles}
-    ).fillna("Other")
-
-    pat_week = (
-        df[df["pattern"] != "Other"]
-        .groupby(["week", "pattern"])["volume_kg"].sum().reset_index()
-    )
-    pat_pivot = pat_week.pivot_table(
-        index="week", columns="pattern", values="volume_kg",
-        aggfunc="sum", fill_value=0,
-    )
-    pat_order = [p for p in ["Legs", "Push", "Pull", "Core"] if p in pat_pivot.columns]
-    pat_pivot = pat_pivot[pat_order] if pat_order else pat_pivot
-    pat_totals = pat_pivot.sum()
-    push_total = pat_totals.get("Push", 0)
-    pull_total  = pat_totals.get("Pull", 0)
-    legs_total  = pat_totals.get("Legs", 0)
-    grand_total = pat_totals.sum()
-    pp_ratio    = push_total / max(pull_total, 1)
-    legs_pct    = 100 * legs_total / max(grand_total, 1)
-
-    # ── Rep zone classification ─────────────────────────────────────────────
-    def _rep_zone(r):
-        return "Strength" if r <= 5 else ("Hypertrophy" if r <= 12 else "Endurance")
-
-    df["rep_zone"] = df["reps"].apply(_rep_zone)
-    zone_mg = df.groupby(["muscle_group", "rep_zone"]).size().reset_index(name="count")
-    zone_pivot = zone_mg.pivot_table(
-        index="muscle_group", columns="rep_zone", values="count",
-        aggfunc="sum", fill_value=0,
-    )
-    zone_pct = zone_pivot.div(zone_pivot.sum(axis=1), axis=0) * 100
-    zone_total = df["rep_zone"].value_counts()
-    zt = zone_total.sum()
-    str_pct  = 100 * zone_total.get("Strength", 0) / max(zt, 1)
-    hyp_pct  = 100 * zone_total.get("Hypertrophy", 0) / max(zt, 1)
-    end_pct  = 100 * zone_total.get("Endurance", 0) / max(zt, 1)
-
-    # ── Deload detection ────────────────────────────────────────────────────
-    _wvol_d = df.groupby("week")["volume_kg"].sum()
-    _roll_d  = _wvol_d.rolling(3, min_periods=2).mean()
-    deload_weeks = _wvol_d.index[_wvol_d < _roll_d * 0.65].tolist()
-    n_deloads    = len(deload_weeks)
-
     colors = [C["accent"], C["green"], C["orange"], C["purple"], C["teal"], C["pink"]]
 
     top_ex = (
@@ -2419,13 +2074,13 @@ def plot_strength(fitbod_df, out):
                     xy=(sub["day"].iloc[-1], y[-1]),
                     xytext=(8, 0),
                     textcoords="offset points",
-                    fontsize=9,
+                    fontsize=7,
                     color=colors[i],
                     va="center",
                 )
     ax1.set_title("Estimated 1RM Progression (Epley Formula)  —  Top 4 Exercises")
     ax1.set_ylabel("e1RM (kg)")
-    ax1.legend(ncol=2, fontsize=9)
+    ax1.legend(ncol=2, fontsize=7)
     ax1.grid(True, alpha=0.2)
     fmt_x(ax1)
 
@@ -2452,7 +2107,7 @@ def plot_strength(fitbod_df, out):
             bar.get_y() + bar.get_height() / 2,
             f"{v:.1f}t",
             va="center",
-            fontsize=9,
+            fontsize=7,
             color=C["text"],
         )
     # Muscle group legend
@@ -2503,20 +2158,8 @@ def plot_strength(fitbod_df, out):
                 edgecolor=C["bg"],
             )
             bot += pivot[col].values
-        # ─ Deload shading ─
-        for dw in deload_weeks:
-            ax3.axvspan(
-                dw - pd.Timedelta(days=0.5), dw + pd.Timedelta(days=5.5),
-                alpha=0.18, color=C["yellow"], zorder=0,
-            )
-            ax3.text(
-                dw + pd.Timedelta(days=2.5),
-                pivot.sum(axis=1).max() / 1000 * 1.03,
-                "Deload", ha="center", fontsize=12,
-                color=C["yellow"], fontweight="bold", va="bottom",
-            )
         ax3.set_ylabel("Volume (tonnes)")
-        ax3.legend(ncol=4, fontsize=9, loc="upper left")
+        ax3.legend(ncol=4, fontsize=7, loc="upper left")
     ax3.set_title("Weekly Volume by Muscle Group")
     ax3.grid(True, alpha=0.2, axis="y")
     fmt_x(ax3)
@@ -2541,65 +2184,59 @@ def plot_strength(fitbod_df, out):
     ax4.grid(True, alpha=0.2)
     fmt_x(ax4, "week")
 
-    # ─ 5e: Motor Pattern Balance ─
+    # ─ 5e: Training frequency heatmap ─
     ax5 = fig.add_subplot(gs[2, 0])
-    PATTERN_COLORS = {
-        "Legs": C["accent"], "Push": C["orange"],
-        "Pull": C["purple"], "Core": C["teal"],
-    }
-    if pat_order and not pat_pivot.empty:
-        bot5 = np.zeros(len(pat_pivot))
-        for pat in pat_order:
-            ax5.bar(
-                pat_pivot.index, pat_pivot[pat].values / 1000,
-                bottom=bot5 / 1000, width=5,
-                label=pat, color=PATTERN_COLORS.get(pat, C["sub"]),
-                alpha=0.88, edgecolor=C["bg"],
-            )
-            bot5 += pat_pivot[pat].values
-        pp_color = C["green"] if 0.75 <= pp_ratio <= 1.33 else C["orange"]
-        ax5.text(
-            0.03, 0.97,
-            f"Push:Pull = {pp_ratio:.2f}  |  Legs = {legs_pct:.0f}%",
-            transform=ax5.transAxes, va="top", fontsize=9, color=pp_color,
-            bbox=dict(boxstyle="round,pad=0.3", fc=C["panel"], ec=pp_color, alpha=0.9, lw=1.2),
-        )
-        ax5.legend(ncol=2, fontsize=9, loc="upper left", bbox_to_anchor=(0, 0.84))
-    else:
-        ax5.text(0.5, 0.5, "No motor pattern data", transform=ax5.transAxes,
-                 ha="center", va="center", color=C["sub"])
-    ax5.set_ylabel("Volume (tonnes)")
-    ax5.set_title("Motor Pattern Balance (Weekly)")
-    ax5.grid(True, alpha=0.2, axis="y")
-    fmt_x(ax5, "week")
+    df["hour"] = df["date"].dt.hour
+    df["weekday"] = df["date"].dt.day_name()
+    heat = df.groupby(["weekday", "hour"])["volume_kg"].sum().unstack(fill_value=0)
+    day_order = [
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+    ]
+    heat = heat.reindex([d for d in day_order if d in heat.index])
+    cmap = LinearSegmentedColormap.from_list("load", [C["panel"], C["accent"]])
+    sns.heatmap(
+        heat,
+        ax=ax5,
+        cmap=cmap,
+        linewidths=0.3,
+        linecolor=C["bg"],
+        annot=False,
+        cbar_kws={"label": "Vol kg"},
+        cbar=False,
+    )
+    ax5.set_title("Training: Day × Hour")
+    ax5.set_xlabel("Hour")
+    ax5.set_ylabel("")
+    ax5.tick_params(colors=C["sub"], labelsize=7)
 
-    # ─ 5f: Rep Zone Analysis by Muscle Group ─
+    # ─ 5f: Reps distribution ─
     ax6 = fig.add_subplot(gs[2, 1])
-    ZONE_COLORS = {
-        "Strength": C["red"], "Hypertrophy": C["green"], "Endurance": C["accent"],
-    }
-    zone_order = [z for z in ["Strength", "Hypertrophy", "Endurance"] if z in zone_pct.columns]
-    if zone_order and not zone_pct.empty:
-        mg_order_z = zone_pct.sum(axis=1).sort_values(ascending=True).index.tolist()
-        left6 = np.zeros(len(mg_order_z))
-        for zone in zone_order:
-            vals = [zone_pct.loc[mg, zone] if mg in zone_pct.index and zone in zone_pct.columns else 0
-                    for mg in mg_order_z]
-            ax6.barh(
-                mg_order_z, vals, left=left6,
-                label=zone, color=ZONE_COLORS[zone], alpha=0.85, edgecolor=C["bg"],
-            )
-            left6 += np.array(vals)
-        ax6.axvline(50, color=C["green"], lw=0.8, ls="--", alpha=0.5)
-        ax6.text(51, len(mg_order_z) - 0.5, "50% hyp.", fontsize=12, color=C["green"], va="top")
-        ax6.legend(ncol=3, fontsize=9, loc="lower right")
-    else:
-        ax6.text(0.5, 0.5, "No rep zone data", transform=ax6.transAxes,
-                 ha="center", va="center", color=C["sub"])
-    ax6.set_xlabel("% of Sets")
-    ax6.set_xlim(0, 100)
-    ax6.set_title("Rep Zones by Muscle Group")
-    ax6.grid(True, alpha=0.2, axis="x")
+    ax6.hist(
+        df["reps"].clip(1, 25),
+        bins=24,
+        color=C["purple"],
+        alpha=0.85,
+        edgecolor=C["bg"],
+    )
+    ax6.axvline(
+        df["reps"].median(),
+        color=C["yellow"],
+        lw=2,
+        ls="--",
+        label=f"Median: {df['reps'].median():.0f}",
+    )
+    ax6.axvspan(6, 12, alpha=0.07, color=C["green"], label="Hypertrophy zone")
+    ax6.set_xlabel("Reps")
+    ax6.set_ylabel("Count")
+    ax6.legend(fontsize=7)
+    ax6.set_title("Reps Distribution")
+    ax6.grid(True, alpha=0.2, axis="y")
 
     # ─ 5g: Muscle group balance — total volume donut ─────────────────────────
     ax7 = fig.add_subplot(gs[2, 2])
@@ -2663,7 +2300,7 @@ def plot_strength(fitbod_df, out):
         "TOP PERSONAL RECORDS (Estimated 1RM)",
         transform=ax8.transAxes,
         ha="center",
-        fontsize=12,
+        fontsize=10,
         fontweight="bold",
         color=C["accent"],
     )
@@ -2692,7 +2329,7 @@ def plot_strength(fitbod_df, out):
                 y,
                 f"{rank}.",
                 transform=ax8.transAxes,
-                fontsize=12,
+                fontsize=8,
                 color=C["sub"],
             )
             ax8.text(
@@ -2700,7 +2337,7 @@ def plot_strength(fitbod_df, out):
                 y,
                 f"{ex[:28]}",
                 transform=ax8.transAxes,
-                fontsize=12,
+                fontsize=8,
                 color=C["text"],
             )
             ax8.text(
@@ -2708,7 +2345,7 @@ def plot_strength(fitbod_df, out):
                 y,
                 f"{rm:.1f} kg",
                 transform=ax8.transAxes,
-                fontsize=12,
+                fontsize=8,
                 color=C["green"],
                 fontweight="bold",
             )
@@ -2717,60 +2354,10 @@ def plot_strength(fitbod_df, out):
                 y,
                 f"[{mg}]",
                 transform=ax8.transAxes,
-                fontsize=9,
+                fontsize=7,
                 color=mg_color,
             )
             y -= 0.11
-
-    # ─ Coach strip ─
-    coach_lines = []
-    if fitbod_df is not None and not fitbod_df.empty:
-        df_s = fitbod_df.copy()
-        days_range = max((df_s["date"].max() - df_s["date"].min()).days, 1)
-        freq_strength = len(df_s["date"].dt.normalize().unique()) / max(days_range / 7, 1)
-        top_pr = df_s.groupby("exercise")["e1rm"].max().sort_values(ascending=False)
-        pr_text = ", ".join([f"{ex} ({rm:.0f} kg)" for ex, rm in top_pr.head(3).items()])
-        coach_lines.append(("▶", f"Strength frequency of {freq_strength:.1f} sessions/week. Top 1RM PRs: {pr_text}."))
-        # Muscle group balance
-        if "muscle_group" in df_s.columns:
-            mg_vol = df_s.groupby("muscle_group")["volume_kg"].sum()
-            mg_vol_pct = (mg_vol / mg_vol.sum() * 100).sort_values(ascending=False)
-            classified_pct = 100 - mg_vol_pct.get("Other", 0)
-            top_mg = mg_vol_pct[mg_vol_pct.index != "Other"].head(3)
-            mg_text = ", ".join([f"{mg} {pct:.0f}%" for mg, pct in top_mg.items()])
-            if classified_pct >= 50:
-                coach_lines.append(("→", f"Muscle balance: {mg_text}. {'Good variety.' if len(top_mg) >= 3 else 'Add more muscle group variety for balanced development.'}"))
-            # Flag if lower body is underrepresented
-            lower = sum(mg_vol_pct.get(m, 0) for m in ["Quads", "Hamstrings", "Glutes", "Calves", "Legs"])
-            upper = sum(mg_vol_pct.get(m, 0) for m in ["Chest", "Back", "Shoulders", "Arms"])
-            if upper > 0 and lower / max(upper, 1) < 0.5:
-                coach_lines.append(("→", "Lower body volume is <50% of upper body. Add squats, hip thrusts or deadlifts to balance the program."))
-        vol_by_week = df_s.groupby(df_s["date"].dt.to_period("W"))["volume_kg"].sum()
-        if len(vol_by_week) >= 4:
-            sl_v, _, _, pv_v = trend(vol_by_week.reset_index(drop=True))
-            if sl_v is not None:
-                direction = "increasing" if sl_v > 0 else "decreasing" if sl_v < 0 else "stable"
-                coach_lines.append(("→", f"Weekly volume is {direction} ({sl_v * 7:+.0f} kg/wk). {'Progressive overload is working — keep adding load.' if direction == 'increasing' else 'Consider planned deload then reload to break the plateau.' if direction == 'decreasing' else 'Volume is stable — add a rep or small weight increment to progress.'}"))
-        # Motor pattern
-        if pp_ratio > 1.5:
-            coach_lines.append(("→", f"Push:Pull ratio is {pp_ratio:.2f} — add rows and pull-downs to rebalance (target 1.0)."))
-        elif legs_pct < 25:
-            coach_lines.append(("→", f"Legs represent only {legs_pct:.0f}% of volume — add squats, hip thrusts, or deadlifts (target ≥33%)."))
-        else:
-            coach_lines.append(("→", f"Motor patterns: Push:Pull {pp_ratio:.2f}, Legs {legs_pct:.0f}% — balanced program."))
-        # Rep zones
-        coach_lines.append(("→",
-            f"Rep zones: {str_pct:.0f}% strength, {hyp_pct:.0f}% hypertrophy, {end_pct:.0f}% endurance. "
-            + ("Hypertrophy-optimised." if hyp_pct >= 55
-               else "Shift more sets into 6–12 reps for optimal hypertrophy stimulus.")))
-        # Deload
-        if n_deloads > 0:
-            coach_lines.append(("→", f"{n_deloads} deload week(s) detected — good periodisation."))
-        else:
-            coach_lines.append(("→", "No deload detected. Schedule a 50–60% volume reduction week every 4–6 weeks."))
-    if not coach_lines:
-        coach_lines.append(("▶", "Add a Fitbod CSV export to unlock strength progression analysis."))
-    coach_box(coach_ax, coach_lines)
 
     path = os.path.join(out, "s05_strength.png")
     plt.savefig(path, dpi=150, bbox_inches="tight", facecolor=C["bg"])
@@ -2786,22 +2373,18 @@ def plot_strength(fitbod_df, out):
 
 def plot_correlations(D, workout_df, fitbod_df, out):
     S()
-    fig = plt.figure(figsize=(17, 24), facecolor=C["bg"])
+    fig = plt.figure(figsize=(20, 13), facecolor=C["bg"])
     section_header(
         fig,
         "INTEGRATED CORRELATIONS & CROSS-DOMAIN INSIGHTS",
-        key="CORR",
+        "All metrics · Sleep→Recovery · Load→Body Comp · Strength→VO2Max",
     )
     gs = mgridspec.GridSpec(
-        3, 3, figure=fig,
-        height_ratios=[1, 1, 0.45],
-        hspace=0.65, wspace=0.33,
-        top=0.93, bottom=0.03,
+        2, 3, figure=fig, hspace=0.5, wspace=0.38, top=0.93, bottom=0.05
     )
-    coach_ax = fig.add_subplot(gs[2, :])
 
     # ─ 6a: Correlation matrix ─
-    ax1 = fig.add_subplot(gs[:2, :2])
+    ax1 = fig.add_subplot(gs[:, :2])
     key_cols = [
         c
         for c in [
@@ -2850,7 +2433,7 @@ def plot_correlations(D, workout_df, fitbod_df, out):
         "acwr": "ACWR",
     }
     if len(key_cols) >= 4:
-        corr = D[key_cols].resample("W-MON").mean().dropna(how="all").corr()
+        corr = D[key_cols].resample("W-MON").mean(numeric_only=True).dropna(how="all").corr()
         corr.index = [nice.get(c, c) for c in corr.index]
         corr.columns = [nice.get(c, c) for c in corr.columns]
         mask = np.triu(np.ones_like(corr, dtype=bool))
@@ -2865,7 +2448,7 @@ def plot_correlations(D, workout_df, fitbod_df, out):
             center=0,
             annot=True,
             fmt=".2f",
-            annot_kws={"size": 9},
+            annot_kws={"size": 6.5},
             linewidths=0.3,
             linecolor=C["bg"],
             vmin=-1,
@@ -2895,63 +2478,46 @@ def plot_correlations(D, workout_df, fitbod_df, out):
                 f"r={r:.2f}",
                 transform=ax2.transAxes,
                 color=C["green"],
-                fontsize=12,
+                fontsize=8,
             )
     ax2.set_title("Sleep → Next-day HRV")
     ax2.grid(True, alpha=0.2)
 
-    # ─ 6c: Strength Volume → Next-Week HRV (1-week lag) ─
+    # ─ 6c: Strength volume vs lean mass ─
     ax3 = fig.add_subplot(gs[1, 2])
-    _mg4 = pd.DataFrame()
-    _r4, _p4 = 0.0, 1.0
-    if fitbod_df is not None and not fitbod_df.empty and "hrv" in D.columns:
-        _fdf4 = fitbod_df.copy()
-        _fdf4["week"] = _fdf4["date"].dt.to_period("W-MON").apply(lambda r: r.start_time)
-        _wvol4 = _fdf4.groupby("week")["volume_kg"].sum() / 1000
-        _whrv4 = D["hrv"].resample("W-MON").mean().shift(-1)
-        _mg4 = pd.concat([_wvol4.rename("vol"), _whrv4.rename("hrv_next")], axis=1).dropna()
-        if len(_mg4) >= 4:
-            _m4, _b4, _r4, _p4, _ = stats.linregress(_mg4["vol"], _mg4["hrv_next"])
-            _xl4 = np.linspace(_mg4["vol"].min(), _mg4["vol"].max(), 100)
-            ax3.scatter(_mg4["vol"], _mg4["hrv_next"], color=C["purple"], alpha=0.65, s=25)
-            ax3.plot(_xl4, _m4 * _xl4 + _b4, "--", color=C["accent"], lw=1.5)
-            ax3.text(0.05, 0.95,
-                     f"r={_r4:.2f}  {'p<0.05' if _p4 < 0.05 else f'p={_p4:.2f}'}",
-                     transform=ax3.transAxes, va="top", fontsize=12, color=C["accent"])
-            ax3.set_xlabel("This Week's Volume (tonnes)")
-            ax3.set_ylabel("Next-Week Avg HRV (ms)")
-        else:
-            ax3.text(0.5, 0.5, "Need 4+ overlapping\nweeks of data",
-                     transform=ax3.transAxes, ha="center", va="center", color=C["sub"])
+    if fitbod_df is not None and not fitbod_df.empty and "lean_mass_kg" in D.columns:
+        fdf = fitbod_df.copy()
+        fdf["week"] = fdf["date"].dt.to_period("W").apply(lambda r: r.start_time)
+        wvol = fdf.groupby("week")["volume_kg"].sum() / 1000
+        wlean = D["lean_mass_kg"].resample("W-MON").mean()
+        mg = pd.concat([wvol.rename("vol"), wlean.rename("lean")], axis=1).dropna()
+        if len(mg) >= 4:
+            ax3.scatter(mg["vol"], mg["lean"], color=C["green"], alpha=0.65, s=25)
+            m, b, r, p, _ = stats.linregress(mg["vol"], mg["lean"])
+            xl = np.linspace(mg["vol"].min(), mg["vol"].max(), 100)
+            ax3.plot(xl, m * xl + b, "--", color=C["accent"], lw=1.5)
+            ax3.set_xlabel("Weekly Volume (tonnes)")
+            ax3.set_ylabel("Lean Mass (kg)")
+            ax3.text(
+                0.05,
+                0.95,
+                f"r={r:.2f}",
+                transform=ax3.transAxes,
+                color=C["accent"],
+                fontsize=8,
+            )
     else:
-        ax3.text(0.5, 0.5, "Need Fitbod + HRV data",
-                 transform=ax3.transAxes, ha="center", va="center", color=C["sub"])
-    ax3.set_title("Strength Volume → Next-Week HRV\n(1-week lag)")
+        ax3.text(
+            0.5,
+            0.5,
+            "Need Fitbod + lean mass data",
+            transform=ax3.transAxes,
+            ha="center",
+            va="center",
+            color=C["sub"],
+        )
+    ax3.set_title("Training Volume → Lean Mass")
     ax3.grid(True, alpha=0.2)
-
-    # ─ Coach strip ─
-    coach_lines = []
-    if "sleep_total_min" in D.columns and "hrv" in D.columns:
-        sleep_h = D["sleep_total_min"].shift(1)
-        mg_corr = pd.concat([sleep_h.rename("sleep"), D["hrv"].rename("hrv")], axis=1).dropna()
-        if len(mg_corr) >= 5:
-            _, _, r_sh, p_sh, _ = stats.linregress(mg_corr["sleep"], mg_corr["hrv"])
-            sig_txt = "statistically significant" if p_sh < 0.05 else "not statistically significant"
-            direction = "positive" if r_sh > 0.1 else "negative" if r_sh < -0.1 else "weak"
-            coach_lines.append(("▶", f"Sleep → HRV correlation: r={r_sh:.2f} ({direction}, {sig_txt}). {'More sleep reliably improves next-day recovery — protect your sleep window.' if r_sh > 0.3 else 'Sleep quality matters more than quantity for HRV — focus on deep/REM stages.'}"))
-    if len(_mg4) >= 4:
-        _lag_dir = "positive" if _r4 > 0.1 else "negative" if _r4 < -0.1 else "negligible"
-        _lag_sig = "significant" if _p4 < 0.05 else "not yet significant"
-        coach_lines.append(("→",
-            f"Strength volume vs next-week HRV: r={_r4:.2f} ({_lag_dir}, {_lag_sig}). "
-            + ("High volume weeks correlate with better recovery — your body is adapting."
-               if _r4 > 0.2
-               else "High volume appears to suppress next-week HRV — monitor training load."
-               if _r4 < -0.2
-               else "No strong lag relationship yet — continue logging for more data.")))
-    if not coach_lines:
-        coach_lines.append(("▶", "Cross-metric correlations require at least 4 weeks of overlapping data. Keep tracking consistently for meaningful insights."))
-    coach_box(coach_ax, coach_lines)
 
     path = os.path.join(out, "s06_correlations.png")
     plt.savefig(path, dpi=150, bbox_inches="tight", facecolor=C["bg"])
@@ -2972,19 +2538,15 @@ def plot_correlations(D, workout_df, fitbod_df, out):
 
 def plot_running_form(D, workout_df, out):
     S()
-    fig = plt.figure(figsize=(17, 24), facecolor=C["bg"])
+    fig = plt.figure(figsize=(20, 15), facecolor=C["bg"])
     section_header(
         fig,
         "RUNNING FORM ANALYTICS  (Apple Watch Ultra 2 Biomechanics)",
-        key="RUNNING",
+        "Running Power · Cadence · Stride Length · Vertical Oscillation · Ground Contact Time · Form Score",
     )
     gs = mgridspec.GridSpec(
-        4, 3, figure=fig,
-        height_ratios=[1, 1, 1, 0.45],
-        hspace=0.65, wspace=0.33,
-        top=0.93, bottom=0.03,
+        3, 3, figure=fig, hspace=0.54, wspace=0.35, top=0.93, bottom=0.05
     )
-    coach_ax = fig.add_subplot(gs[3, :])
 
     running_metrics = {
         "run_power_w": ("Running Power", "W", C["accent"], None, None),
@@ -3022,7 +2584,7 @@ def plot_running_form(D, workout_df, out):
                     color=C["green"],
                     label=f"Optimal {opt_lo}–{opt_hi}",
                 )
-                ax.legend(fontsize=9, loc="lower right")
+                ax.legend(fontsize=7, loc="lower right")
             # Special reference lines
             if metric == "run_form_score":
                 ax.set_ylim(0, 100)
@@ -3158,7 +2720,7 @@ def plot_running_form(D, workout_df, out):
             ax_perf.set_ylabel("Distance (km)")
             h1, l1 = ax_perf.get_legend_handles_labels()
             h2, l2 = ax_twin.get_legend_handles_labels()
-            ax_perf.legend(h1 + h2, l1 + l2, ncol=2, fontsize=9, loc="upper left")
+            ax_perf.legend(h1 + h2, l1 + l2, ncol=2, fontsize=7, loc="upper left")
         else:
             ax_perf.text(
                 0.5,
@@ -3172,25 +2734,6 @@ def plot_running_form(D, workout_df, out):
     ax_perf.set_title("Running Session Distance & Pace History")
     ax_perf.grid(True, alpha=0.2)
     fmt_x(ax_perf)
-
-    # ─ Coach strip ─
-    coach_lines = []
-    cadence_avg = D["run_cadence"].dropna().mean() if "run_cadence" in D.columns and D["run_cadence"].notna().any() else None
-    gct_avg = D["ground_contact_time"].dropna().mean() if "ground_contact_time" in D.columns and D["ground_contact_time"].notna().any() else None
-    vo_avg = D["vertical_oscillation"].dropna().mean() if "vertical_oscillation" in D.columns and D["vertical_oscillation"].notna().any() else None
-    if cadence_avg:
-        cadence_status = "excellent" if cadence_avg >= 170 else "acceptable" if cadence_avg >= 160 else "low"
-        coach_lines.append(("▶", f"Average running cadence of {cadence_avg:.0f} spm is {cadence_status}. {'Elite range — efficient stride mechanics.' if cadence_status == 'excellent' else 'Target 170–180 spm. Use a metronome app or music at that BPM to train cadence.'}"))
-    if gct_avg:
-        gct_status = "efficient" if gct_avg < 250 else "average" if gct_avg < 290 else "slow"
-        coach_lines.append(("→", f"Ground contact time of {gct_avg:.0f} ms is {gct_status}. {'Shorter GCT means faster turnover and reduced impact.' if gct_status != 'efficient' else 'Good elastic recoil — keep it up.'}"))
-    if vo_avg:
-        vo_status = "efficient" if vo_avg < 8 else "average" if vo_avg < 10 else "excessive"
-        coach_lines.append(("→", f"Vertical oscillation of {vo_avg:.1f} cm is {vo_status}. {'Minimize up-and-down bounce — focus on forward propulsion.' if vo_status == 'excessive' else 'Good forward efficiency.'}"))
-    if not coach_lines:
-        has_run = not workout_df.empty and "Running" in workout_df.get("type", pd.Series()).values if not workout_df.empty else False
-        coach_lines.append(("▶", "No running biomechanics data found. Run workouts are recorded when you start a Outdoor Run on Apple Watch Ultra 2." if has_run else "No running sessions found in this period. Start an Outdoor Run on Apple Watch to capture form data."))
-    coach_box(coach_ax, coach_lines)
 
     path = os.path.join(out, "s07_running_form.png")
     plt.savefig(path, dpi=150, bbox_inches="tight", facecolor=C["bg"])
@@ -3206,19 +2749,15 @@ def plot_running_form(D, workout_df, out):
 
 def plot_wellness(D, out):
     S()
-    fig = plt.figure(figsize=(17, 24), facecolor=C["bg"])
+    fig = plt.figure(figsize=(20, 14), facecolor=C["bg"])
     section_header(
         fig,
         "WALKING QUALITY & WELLNESS HABITS  (Apple Watch Ultra 2)",
-        key="WELLNESS",
+        "Walking Steadiness · Asymmetry · Daylight · Mindfulness · Stand Hours · Flights",
     )
     gs = mgridspec.GridSpec(
-        4, 3, figure=fig,
-        height_ratios=[1, 1, 1, 0.45],
-        hspace=0.65, wspace=0.33,
-        top=0.93, bottom=0.03,
+        3, 3, figure=fig, hspace=0.54, wspace=0.35, top=0.93, bottom=0.05
     )
-    coach_ax = fig.add_subplot(gs[3, :])
 
     # ─ 8a: Walking Steadiness ─
     ax1 = fig.add_subplot(gs[0, 0])
@@ -3244,10 +2783,10 @@ def plot_wellness(D, out):
             transform=ax1.transAxes,
             ha="right",
             va="top",
-            fontsize=9,
+            fontsize=7,
             color=C["sub"],
         )
-        ax1.legend(fontsize=9)
+        ax1.legend(fontsize=7)
     else:
         ax1.text(
             0.5,
@@ -3272,7 +2811,7 @@ def plot_wellness(D, out):
         ax2.axhline(5, color=C["green"], lw=0.8, ls="--", label="Normal <5%")
         ax2.axhline(10, color=C["orange"], lw=0.8, ls="--", label="Concern >10%")
         ax2.set_ylabel("% asymmetry")
-        ax2.legend(fontsize=9)
+        ax2.legend(fontsize=7)
         annotate(ax2, wa7, C["pink"], "%")
     else:
         ax2.text(
@@ -3288,40 +2827,29 @@ def plot_wellness(D, out):
     ax2.grid(True, alpha=0.2)
     fmt_x(ax2, "week")
 
-    # ─ 8c: Step Length + Double Support (dual-axis gait quality) ─
+    # ─ 8c: Walking Speed ─
     ax3 = fig.add_subplot(gs[0, 2])
-    has_step = "walk_step_m" in D.columns and D["walk_step_m"].notna().any()
-    has_dbl = "walk_dbl_support" in D.columns and D["walk_dbl_support"].notna().any()
-    if has_step or has_dbl:
-        if has_step:
-            sl = D["walk_step_m"].dropna() * 100  # m → cm
-            sl7 = D.get("walk_step_m_7d", D["walk_step_m"]).dropna() * 100
-            ax3.plot(sl.index, sl.values, ".", color=C["teal"], alpha=0.25, ms=2)
-            ax3.plot(sl7.index, sl7.values, color=C["teal"], lw=2, label="Step length (7d)")
-            ax3.fill_between(sl7.index, sl7.values, alpha=0.1, color=C["teal"])
-            ax3.axhline(65, color=C["green"], lw=0.8, ls="--", alpha=0.7, label="Normal ≥65cm")
-            ax3.axhline(50, color=C["orange"], lw=0.8, ls="--", alpha=0.7, label="Concern <50cm")
-            ax3.set_ylabel("Step length (cm)", color=C["teal"])
-            ax3.tick_params(axis="y", colors=C["teal"])
-        if has_dbl:
-            ax3b = ax3.twinx()
-            ds = D["walk_dbl_support"].dropna() * 100  # fraction → %
-            ds7 = D.get("walk_dbl_support_7d", D["walk_dbl_support"]).dropna() * 100
-            ax3b.plot(ds.index, ds.values, ".", color=C["pink"], alpha=0.2, ms=2)
-            ax3b.plot(ds7.index, ds7.values, color=C["pink"], lw=2, ls="--", label="Dbl support (7d)")
-            ax3b.set_ylabel("Double support %", color=C["pink"])
-            ax3b.tick_params(axis="y", colors=C["pink"])
-            # Reference: 25–35% normal; >40% reduced balance
-            ax3b.axhline(40, color=C["red"], lw=0.7, ls=":", alpha=0.6)
-            h1, l1 = ax3.get_legend_handles_labels()
-            h2, l2 = ax3b.get_legend_handles_labels()
-            ax3.legend(h1 + h2, l1 + l2, fontsize=6, loc="lower right")
-        else:
-            ax3.legend(fontsize=9)
+    if "walk_speed_mps" in D.columns and D["walk_speed_mps"].notna().any():
+        ws_spd = D["walk_speed_mps"].dropna()
+        ws7_spd = D.get("walk_speed_mps_7d", D["walk_speed_mps"]).dropna()
+        ax3.plot(ws_spd.index, ws_spd.values, ".", color=C["teal"], alpha=0.3, ms=2)
+        ax3.plot(ws7_spd.index, ws7_spd.values, color=C["teal"], lw=2)
+        ax3.fill_between(ws7_spd.index, ws7_spd.values, alpha=0.12, color=C["teal"])
+        ax3.axhline(1.4, color=C["yellow"], lw=0.8, ls="--", label="Avg adult 1.4m/s")
+        ax3.set_ylabel("m/s")
+        ax3.legend(fontsize=7)
+        annotate(ax3, ws7_spd, C["teal"], "m/s")
     else:
-        ax3.text(0.5, 0.5, "No step length data", transform=ax3.transAxes,
-                 ha="center", va="center", color=C["sub"])
-    ax3.set_title("Step Length & Double Support %")
+        ax3.text(
+            0.5,
+            0.5,
+            "No walking speed data",
+            transform=ax3.transAxes,
+            ha="center",
+            va="center",
+            color=C["sub"],
+        )
+    ax3.set_title("Walking Speed")
     ax3.grid(True, alpha=0.2)
     fmt_x(ax3, "week")
 
@@ -3338,7 +2866,7 @@ def plot_wellness(D, out):
         )
         ax4.axhline(20, color=C["yellow"], lw=1.5, ls="--", label="Target ≥20min/day")
         ax4.set_ylabel("Min/day (weekly avg)")
-        ax4.legend(fontsize=9)
+        ax4.legend(fontsize=7)
     else:
         ax4.text(
             0.5,
@@ -3373,7 +2901,7 @@ def plot_wellness(D, out):
             label=f"Avg {md_w.mean():.0f} min/wk",
         )
         ax5.set_ylabel("Min/week")
-        ax5.legend(fontsize=9)
+        ax5.legend(fontsize=7)
         # Cumulative
         ax5_t = ax5.twinx()
         ax5_t.plot(
@@ -3405,7 +2933,7 @@ def plot_wellness(D, out):
         ax6.fill_between(D.index, stand_h7, alpha=0.12, color=C["lime"])
         ax6.axhline(12, color=C["green"], lw=0.8, ls="--", label="Apple 12h goal")
         ax6.set_ylabel("Hours stood")
-        ax6.legend(fontsize=9)
+        ax6.legend(fontsize=7)
         annotate(ax6, stand_h7.dropna(), C["lime"], "h")
     ax6.set_title("Daily Stand Hours")
     ax6.grid(True, alpha=0.2)
@@ -3419,43 +2947,14 @@ def plot_wellness(D, out):
         ax7.plot(fl_w.index, fl_w.values, color=C["cyan"], lw=2)
         ax7.axhline(10, color=C["yellow"], lw=0.8, ls="--", label="10 flights/day")
         ax7.set_ylabel("Flights/day (weekly avg)")
-        ax7.legend(fontsize=9)
+        ax7.legend(fontsize=7)
         annotate(ax7, fl_w, C["cyan"], "")
     ax7.set_title("Flights Climbed")
     ax7.grid(True, alpha=0.2)
     fmt_x(ax7)
 
-    # ─ 8h: Stair Climbing Speed ─
-    ax8s = fig.add_subplot(gs[2, 2])
-    has_stair = (
-        ("stair_up_mps" in D.columns and D["stair_up_mps"].notna().any()) or
-        ("stair_dn_mps" in D.columns and D["stair_dn_mps"].notna().any())
-    )
-    if has_stair:
-        if "stair_up_mps" in D.columns and D["stair_up_mps"].notna().any():
-            su = D["stair_up_mps"].dropna()
-            su7 = su.rolling(7, min_periods=2).mean()
-            ax8s.plot(su.index, su.values, ".", color=C["green"], alpha=0.3, ms=3)
-            ax8s.plot(su7.index, su7.values, color=C["green"], lw=2, label="Ascent (7d)")
-            ax8s.fill_between(su7.index, su7.values, alpha=0.1, color=C["green"])
-        if "stair_dn_mps" in D.columns and D["stair_dn_mps"].notna().any():
-            sd = D["stair_dn_mps"].dropna()
-            sd7 = sd.rolling(7, min_periods=2).mean()
-            ax8s.plot(sd.index, sd.values, ".", color=C["orange"], alpha=0.3, ms=3)
-            ax8s.plot(sd7.index, sd7.values, color=C["orange"], lw=2, label="Descent (7d)")
-        # Reference line: ≥0.25 m/s = independent function
-        ax8s.axhline(0.25, color=C["yellow"], lw=1, ls="--", label="Independent ≥0.25m/s")
-        ax8s.set_ylabel("m/s")
-        ax8s.legend(fontsize=9)
-    else:
-        ax8s.text(0.5, 0.5, "No stair speed data", transform=ax8s.transAxes,
-                  ha="center", va="center", color=C["sub"])
-    ax8s.set_title("Stair Climbing Speed")
-    ax8s.grid(True, alpha=0.2)
-    fmt_x(ax8s, "week")
-
-    # ─ 8i: Monthly KPI delta table ─
-    ax8 = fig.add_subplot(gs[2, 1])
+    # ─ 8h: Monthly KPI delta table ─
+    ax8 = fig.add_subplot(gs[2, 1:])
     ax8.axis("off")
     ax8.text(
         0.5,
@@ -3463,7 +2962,7 @@ def plot_wellness(D, out):
         "MONTH-OVER-MONTH PROGRESS SUMMARY",
         transform=ax8.transAxes,
         ha="center",
-        fontsize=12,
+        fontsize=10,
         fontweight="bold",
         color=C["accent"],
         va="top",
@@ -3498,14 +2997,15 @@ def plot_wellness(D, out):
                 y,
                 hdr,
                 transform=ax8.transAxes,
-                fontsize=9,
+                fontsize=7,
                 color=C["accent"],
                 fontweight="bold",
                 va="top",
             )
         y -= 0.08
         ax8.plot(
-            [0, 1], [y + 0.05, y + 0.05], transform=ax8.transAxes, color=C["border"], lw=0.5
+            [0, 1], [y + 0.05, y + 0.05],
+            transform=ax8.transAxes, color=C["border"], lw=0.5,
         )
 
         for kpi_info in kpi_map:
@@ -3527,7 +3027,7 @@ def plot_wellness(D, out):
                 y,
                 label,
                 transform=ax8.transAxes,
-                fontsize=9,
+                fontsize=7,
                 color=C["text"],
                 va="top",
             )
@@ -3552,7 +3052,7 @@ def plot_wellness(D, out):
                     y,
                     txt,
                     transform=ax8.transAxes,
-                    fontsize=9,
+                    fontsize=7,
                     color=col,
                     va="top",
                 )
@@ -3579,31 +3079,6 @@ def plot_wellness(D, out):
             if y < 0:
                 break
 
-    # ─ Coach strip ─
-    coach_lines = []
-    daylight_avg = D["daylight_min"].dropna().mean() if "daylight_min" in D.columns and D["daylight_min"].notna().any() else None
-    mindful_avg = D["mindful_min"].dropna().mean() if "mindful_min" in D.columns and D["mindful_min"].notna().any() else None
-    step_m_avg = D["walk_step_m"].dropna().mean() * 100 if "walk_step_m" in D.columns and D["walk_step_m"].notna().any() else None
-    dbl_avg = D["walk_dbl_support"].dropna().mean() * 100 if "walk_dbl_support" in D.columns and D["walk_dbl_support"].notna().any() else None
-    stair_avg = D["stair_up_mps"].dropna().mean() if "stair_up_mps" in D.columns and D["stair_up_mps"].notna().any() else None
-    if step_m_avg:
-        sl_status = "normal" if step_m_avg >= 65 else "adequate" if step_m_avg >= 55 else "short — below normal range"
-        coach_lines.append(("▶", f"Average step length of {step_m_avg:.1f} cm is {sl_status}. {'Good gait quality.' if step_m_avg >= 65 else 'Shorter steps may indicate reduced mobility or caution — focus on hip extension and glute activation.'}"))
-    if dbl_avg:
-        ds_status = "normal" if 25 <= dbl_avg <= 35 else "elevated — reduced balance" if dbl_avg > 35 else "low"
-        coach_lines.append(("→", f"Double support at {dbl_avg:.1f}% is {ds_status}. {'Normal balance pattern.' if 25 <= dbl_avg <= 35 else 'Higher double support suggests cautious gait — single-leg balance exercises can help.'}"))
-    if stair_avg:
-        st_status = "independent function" if stair_avg >= 0.25 else "borderline"
-        coach_lines.append(("→", f"Stair ascent speed {stair_avg:.2f} m/s ({st_status}). {'Good functional capacity.' if stair_avg >= 0.25 else 'Stair-specific strength training (step-ups, calf raises) will improve this metric.'}"))
-    if daylight_avg:
-        dl_status = "great" if daylight_avg >= 30 else "adequate" if daylight_avg >= 15 else "low"
-        coach_lines.append(("→", f"Avg {daylight_avg:.0f} min/day outdoors ({dl_status}). {'Supports circadian rhythm and mood.' if dl_status == 'great' else 'Aim for 30+ min outdoors per day.'}"))
-    if mindful_avg:
-        coach_lines.append(("→", f"Mindfulness: {mindful_avg:.1f} min/day. {'Good habit.' if mindful_avg >= 10 else '5–10 min daily practice measurably improves HRV.'}"))
-    if not coach_lines:
-        coach_lines.append(("▶", "Wellness habits compound over time. Track mindfulness, daylight, and standing hours for lifestyle-performance correlations."))
-    coach_box(coach_ax, coach_lines)
-
     path = os.path.join(out, "s08_wellness.png")
     plt.savefig(path, dpi=150, bbox_inches="tight", facecolor=C["bg"])
     plt.close()
@@ -3618,19 +3093,15 @@ def plot_wellness(D, out):
 
 def plot_workout_deepdive(D, workout_df, out):
     S()
-    fig = plt.figure(figsize=(17, 24), facecolor=C["bg"])
+    fig = plt.figure(figsize=(20, 14), facecolor=C["bg"])
     section_header(
         fig,
         "WORKOUT PERFORMANCE DEEP DIVE",
-        key="WORKOUT",
+        "Per-session HR · Calories Efficiency · VO2Max vs Training · AFib · Dive Data",
     )
     gs = mgridspec.GridSpec(
-        4, 3, figure=fig,
-        height_ratios=[1, 1, 1, 0.45],
-        hspace=0.65, wspace=0.33,
-        top=0.93, bottom=0.03,
+        3, 3, figure=fig, hspace=0.54, wspace=0.35, top=0.93, bottom=0.05
     )
-    coach_ax = fig.add_subplot(gs[3, :])
 
     # ─ 9a: Avg HR per workout session ─
     ax1 = fig.add_subplot(gs[0, :2])
@@ -3677,7 +3148,7 @@ def plot_workout_deepdive(D, workout_df, out):
                     label="Max HR",
                 )
             ax1.set_ylabel("Heart Rate (bpm)")
-            ax1.legend(ncol=4, fontsize=12, loc="upper left")
+            ax1.legend(ncol=4, fontsize=6.5, loc="upper left")
         else:
             ax1.text(
                 0.5,
@@ -3760,7 +3231,7 @@ def plot_workout_deepdive(D, workout_df, out):
                     bar.get_y() + bar.get_height() / 2,
                     f"{v:.1f}",
                     va="center",
-                    fontsize=9,
+                    fontsize=7.5,
                     color=C["text"],
                 )
             ax3.set_xlabel("Cal/min (median)")
@@ -3840,7 +3311,7 @@ def plot_workout_deepdive(D, workout_df, out):
             ax5.axvspan(9, 50, alpha=0.06, color=C["red"], label="Vigorous ≥9")
             ax5.set_xlabel("MET value")
             ax5.set_ylabel("Sessions")
-            ax5.legend(fontsize=9)
+            ax5.legend(fontsize=7)
     else:
         ax5.text(
             0.5,
@@ -3869,7 +3340,7 @@ def plot_workout_deepdive(D, workout_df, out):
                 transform=ax6.transAxes,
                 ha="center",
                 va="top",
-                fontsize=12,
+                fontsize=8,
                 color=C["red"],
                 bbox=dict(boxstyle="round", fc=C["card"], ec=C["red"]),
             )
@@ -3881,7 +3352,7 @@ def plot_workout_deepdive(D, workout_df, out):
                 transform=ax6.transAxes,
                 ha="center",
                 va="center",
-                fontsize=13,
+                fontsize=11,
                 color=C["green"],
                 fontweight="bold",
             )
@@ -3950,7 +3421,7 @@ def plot_workout_deepdive(D, workout_df, out):
             f"Deepest: {dive.max():.1f}m  |  Dives: {(dive > 0).sum()}",
             transform=ax8.transAxes,
             ha="center",
-            fontsize=10.5,
+            fontsize=8.5,
             color=C["cyan"],
         )
     else:
@@ -3967,23 +3438,6 @@ def plot_workout_deepdive(D, workout_df, out):
     ax8.grid(True, alpha=0.2)
     fmt_x(ax8, "week")
 
-    # ─ Coach strip ─
-    coach_lines = []
-    if not workout_df.empty:
-        hr_avg_session = workout_df["hr_avg"].dropna().mean() if "hr_avg" in workout_df.columns else None
-        days_period = max((workout_df["date"].max() - workout_df["date"].min()).days, 1) if "date" in workout_df.columns else 30
-        freq = len(workout_df) / max(days_period / 7, 1)
-        if hr_avg_session:
-            hr_zone = "Zone 4–5 (high intensity)" if hr_avg_session > 160 else "Zone 3 (aerobic)" if hr_avg_session > 140 else "Zone 2 (base)"
-            coach_lines.append(("▶", f"Average workout HR of {hr_avg_session:.0f} bpm puts sessions in {hr_zone}. {'Balance with Zone 2 sessions (2:1 easy:hard ratio) for sustainable progress.' if hr_avg_session > 150 else 'Good aerobic base building intensity — periodically add higher-intensity sessions.'}"))
-        coach_lines.append(("→", f"Logged {len(workout_df)} sessions over this period ({freq:.1f}/week). {'Great consistency — this is how adaptation happens.' if freq >= 3 else 'Increasing frequency to 3–5 sessions/week will accelerate progress.'}"))
-    if "afib_burden" in D.columns and D["afib_burden"].notna().any():
-        afib_days = D["afib_burden"].notna().sum()
-        coach_lines.append(("→", f"AFib detected on {afib_days} day(s). Share this data with your cardiologist if episodes are increasing in frequency or duration."))
-    if not coach_lines:
-        coach_lines.append(("▶", "No workout sessions found. Start logging workouts on Apple Watch to unlock per-session performance analytics."))
-    coach_box(coach_ax, coach_lines)
-
     path = os.path.join(out, "s09_workout_deepdive.png")
     plt.savefig(path, dpi=150, bbox_inches="tight", facecolor=C["bg"])
     plt.close()
@@ -3993,303 +3447,124 @@ def plot_workout_deepdive(D, workout_df, out):
 
 def generate_insights(D, sleep_df, workout_df, fitbod_df, t0, t1):
     days = (t1 - t0).days + 1
-    W = 90  # wrap width
-
-    def fill(text):
-        return "\n".join(wrap(text, W))
-
-    def col_val(col, scale=1):
-        s = D.get(col, pd.Series(dtype=float)).dropna() * scale
-        return s if len(s) else None
+    lines = [
+        "═" * 68,
+        "  APPLE HEALTH + WATCH ULTRA 2 + FITBOD — INSIGHTS REPORT v3",
+        "═" * 68,
+        f"\nPeriod: {t0.date()} → {t1.date()}  ({days} days)\n",
+    ]
 
     def first_last(col, scale=1):
-        s = col_val(col, scale)
-        if s is None or len(s) < 2:
-            return None, None
-        return float(s.iloc[0]), float(s.iloc[-1])
+        s = D.get(col, pd.Series()).dropna() * scale
+        return (float(s.iloc[0]), float(s.iloc[-1])) if len(s) >= 2 else (None, None)
 
-    sections = []
+    def avg(col, scale=1):
+        s = D.get(col, pd.Series()).dropna() * scale
+        return f"{s.mean():.1f}" if len(s) else "N/A"
 
-    # Header
-    sections.append("=" * W)
-    sections.append("  COACHING REPORT  —  Apple Health · Watch Ultra 2 · Fitbod")
-    sections.append("=" * W)
-    sections.append(f"\nPeriod: {t0.strftime('%B %d, %Y')} – {t1.strftime('%B %d, %Y')}  ({days} days)\n")
+    lines.append("📊  BODY COMPOSITION")
+    for col, label, unit, piu, sc in [
+        ("weight_kg", "Body Weight", "kg", False, 1),
+        ("lean_mass_kg", "Lean Mass", "kg", True, 1),
+        ("body_fat_pct", "Body Fat", "%", False, 100),
+        ("muscle_mass_kg", "Muscle Mass", "kg", True, 1),
+        ("bone_mass_kg", "Bone Mass", "kg", True, 1),
+        ("water_pct", "Hydration", "%", True, 100),
+        ("visceral_fat", "Visceral Fat", "", False, 1),
+    ]:
+        f, l = first_last(col, sc)
+        if f is None:
+            continue
+        d = l - f
+        p = (d / abs(f) * 100) if f else 0
+        sl, _, r2, pv = trend(D.get(col, pd.Series()).dropna() * sc)
+        pw = (sl or 0) * 7
+        lines.append(
+            f"  • {label:18s}  {f:.1f} → {l:.1f}{unit}  ({d:+.2f}, {p:+.1f}%)  "
+            f"[{pw:+.2f}{unit}/wk, R²={(r2 if r2 else 0):.2f}]"
+        )
 
-    # ── Overall Assessment ──────────────────────────────────────────────────
-    sections.append("OVERALL ASSESSMENT")
-    sections.append("─" * W)
-    overview_parts = []
-    wt_first, wt_last = first_last("weight_kg")
-    lm_first, lm_last = first_last("lean_mass_kg")
-    bf_s = col_val("body_fat_pct", 100)
-    if wt_first and lm_first and lm_last:
-        wt_delta = wt_last - wt_first
-        lm_delta = lm_last - lm_first
-        fat_delta = wt_delta - lm_delta
-        if lm_delta > 0 and fat_delta <= 0:
-            comp = "a textbook body recomposition — gaining lean mass while reducing fat"
-        elif lm_delta > 0 and fat_delta > 0:
-            comp = "a lean bulk — most weight gain is muscle"
-        elif wt_delta < 0 and lm_delta >= -0.5:
-            comp = "effective fat loss while preserving lean mass"
-        else:
-            comp = "a mixed composition period"
-        overview_parts.append(f"Body weight moved {wt_delta:+.1f} kg ({wt_first:.1f} → {wt_last:.1f} kg), representing {comp}.")
-    hrv_s = col_val("hrv")
-    rhr_s = col_val("rhr")
-    if hrv_s is not None and rhr_s is not None:
-        hrv_status = "excellent" if hrv_s.mean() > 60 else "adequate" if hrv_s.mean() > 40 else "low"
-        overview_parts.append(f"Recovery markers: HRV averaged {hrv_s.mean():.0f} ms ({hrv_status}) and resting HR {rhr_s.mean():.0f} bpm.")
-    if not overview_parts:
-        overview_parts.append("Insufficient data to generate a full overview for this period.")
-    sections.append(fill(" ".join(overview_parts)))
-    sections.append("")
+    lines.append("\n🌙  SLEEP (Watch Ultra 2)")
+    for col, label, unit in [
+        ("sleep_total_min", "Total Sleep", "h"),
+        ("sleep_rem_min", "REM", "min"),
+        ("sleep_deep_min", "Deep", "min"),
+        ("sleep_efficiency", "Efficiency", "%"),
+    ]:
+        s = D.get(col, pd.Series()).dropna()
+        if len(s) < 2:
+            continue
+        divisor = 60 if unit == "h" else 1
+        lines.append(
+            f"  • {label:16s}  avg={s.mean() / divisor:.1f}{unit}  "
+            f"min={s.min() / divisor:.1f}  max={s.max() / divisor:.1f}"
+        )
 
-    # ── Body Composition ────────────────────────────────────────────────────
-    sections.append("BODY COMPOSITION")
-    sections.append("─" * W)
-    bc_parts = []
-    if wt_first and wt_last:
-        wt_pct = (wt_last - wt_first) / wt_first * 100
-        bc_parts.append(f"Weight: {wt_first:.1f} → {wt_last:.1f} kg ({wt_last - wt_first:+.1f} kg, {wt_pct:+.1f}%).")
-    if lm_first and lm_last:
-        bc_parts.append(f"Lean mass: {lm_first:.1f} → {lm_last:.1f} kg ({lm_last - lm_first:+.1f} kg).")
-    if bf_s is not None and len(bf_s) >= 2:
-        bf_first_v, bf_last_v = float(bf_s.iloc[0]), float(bf_s.iloc[-1])
-        bf_status = "excellent" if bf_last_v < 15 else "athletic" if bf_last_v < 20 else "average" if bf_last_v < 25 else "above average"
-        bc_parts.append(f"Body fat: {bf_first_v:.1f}% → {bf_last_v:.1f}% (current level is {bf_status}).")
-    bmi_s2 = col_val("bmi")
-    if bmi_s2 is not None and len(bmi_s2) >= 2:
-        bmi_last_v = float(bmi_s2.iloc[-1])
-        bmi_status = "underweight" if bmi_last_v < 18.5 else "normal" if bmi_last_v < 25 else "overweight" if bmi_last_v < 30 else "obese"
-        bc_parts.append(f"BMI: {bmi_last_v:.1f} kg/m² ({bmi_status}).")
-    if bc_parts:
-        sections.append(fill(" ".join(bc_parts)))
-        if lm_first and lm_last and wt_first and wt_last:
-            lm_d = lm_last - lm_first
-            wt_d = wt_last - wt_first
-            if lm_d > 0 and (wt_d - lm_d) <= 0:
-                sections.append(fill("This is a positive body recomposition. Continue the current training and nutrition approach — structured strength training is producing measurable results."))
-            elif lm_d > 0:
-                sections.append(fill("Lean mass is growing. Manage the caloric surplus to limit fat accumulation while keeping progressive overload in your strength sessions."))
-    else:
-        sections.append("Body composition data not available for this period.")
-    sections.append("")
-
-    # ── Sleep Quality ───────────────────────────────────────────────────────
-    sections.append("SLEEP QUALITY")
-    sections.append("─" * W)
-    sleep_parts = []
-    tot_s = col_val("sleep_total_min")
-    rem_s = col_val("sleep_rem_min")
-    deep_s = col_val("sleep_deep_min")
-    eff_s = col_val("sleep_efficiency", 100)
-    if tot_s is not None:
-        avg_h = tot_s.mean() / 60
-        s_status = "ideal" if avg_h >= 7.5 else "adequate" if avg_h >= 6.5 else "insufficient"
-        sleep_parts.append(f"Average {avg_h:.1f}h of sleep per night ({s_status}).")
-    if rem_s is not None and deep_s is not None:
-        sleep_parts.append(f"REM stage averaged {rem_s.mean():.0f} min and Deep sleep {deep_s.mean():.0f} min per night.")
-    if eff_s is not None:
-        eff_status = "good" if eff_s.mean() >= 85 else "below target"
-        sleep_parts.append(f"Sleep efficiency: {eff_s.mean():.0f}% ({eff_status}).")
-    if sleep_parts:
-        sections.append(fill(" ".join(sleep_parts)))
-        if tot_s is not None and tot_s.mean() / 60 < 7:
-            sections.append(fill("Recommendation: Move bedtime 30–45 min earlier. Protect sleep as the primary recovery tool — it directly drives HRV, lean mass retention, and cognitive performance."))
-    else:
-        sections.append("Sleep tracking data not available. Enable Sleep tracking on Apple Watch for full stage analysis.")
-    sections.append("")
-
-    # ── Recovery & Vitals ───────────────────────────────────────────────────
-    sections.append("RECOVERY & VITALS")
-    sections.append("─" * W)
-    vitals_parts = []
+    lines.append("\n💗  VITALS & RECOVERY")
     for col, label, unit, good_up in [
-        ("hrv", "HRV", "ms", True),
+        ("hrv", "HRV SDNN", "ms", True),
         ("rhr", "Resting HR", "bpm", False),
         ("vo2max", "VO2 Max", "mL/kg/min", True),
         ("hr_recovery", "HR Recovery", "bpm", True),
+        ("spo2", "SpO2", "%", True),
+        ("wrist_temp_delta", "Wrist Temp Δ", "°C", True),
         ("recovery_score", "Recovery Score", "", True),
     ]:
-        s = col_val(col)
-        if s is None or len(s) < 3:
+        s = D.get(col, pd.Series()).dropna()
+        if len(s) < 3:
             continue
-        sl, _, _, pv = trend(s)
+        sl, _, r2, _ = trend(s)
         pw = (sl or 0) * 7
-        direction = "improving" if (pw > 0.01) == good_up else ("declining" if abs(pw) > 0.01 else "stable")
-        sig = " (statistically significant)" if pv and pv < 0.05 else ""
-        vitals_parts.append(f"{label}: avg {s.mean():.1f}{unit}, {direction}{sig} ({pw:+.2f}{unit}/wk).")
-    if vitals_parts:
-        sections.append(fill("  ".join(vitals_parts)))
-    else:
-        sections.append("Vitals data not available for this period.")
-    sections.append("")
+        dir_ = (
+            "▲ improving"
+            if (pw > 0) == good_up
+            else "▼ declining" if abs(pw) > 0.01 else "→ stable"
+        )
+        lines.append(
+            f"  • {label:20s}  avg={s.mean():.1f}{unit}  [{dir_}: {pw:+.2f}/wk]"
+        )
 
-    # ── Strength Progress ───────────────────────────────────────────────────
-    sections.append("STRENGTH PROGRESS")
-    sections.append("─" * W)
+    lines.append("\n💪  STRENGTH (Fitbod)")
     if fitbod_df is not None and not fitbod_df.empty:
         vol = fitbod_df["volume_kg"].sum() / 1000
-        n_sessions = fitbod_df["date"].dt.normalize().nunique()
-        freq_str = len(fitbod_df["date"].dt.normalize().unique()) / max(days / 7, 1)
-        top_prs = fitbod_df.groupby("exercise")["e1rm"].max().sort_values(ascending=False).head(5)
-        pr_text = ", ".join([f"{ex} ({rm:.0f} kg)" for ex, rm in top_prs.items()])
-        strength_text = (
-            f"Logged {len(fitbod_df):,} sets across {n_sessions} sessions "
-            f"({freq_str:.1f}/week), totalling {vol:.1f} tonnes of volume. "
-            f"Top estimated 1RMs: {pr_text}."
+        lines.append(f"  • Sets logged:      {len(fitbod_df):,}")
+        lines.append(f"  • Unique exercises: {fitbod_df['exercise'].nunique()}")
+        lines.append(f"  • Total volume:     {vol:.1f} tonnes")
+        lines.append(
+            f"  • Avg session vol:  {fitbod_df.groupby('day' if 'day' in fitbod_df else fitbod_df.index)['volume_kg'].sum().mean() / 1000:.2f}t"
         )
-        sections.append(fill(strength_text))
-        # Muscle group breakdown
-        if "muscle_group" in fitbod_df.columns:
-            mg_vol = fitbod_df.groupby("muscle_group")["volume_kg"].sum().sort_values(ascending=False)
-            mg_pct = mg_vol / mg_vol.sum() * 100
-            classified_pct = 100 - mg_pct.get("Other", 0)
-            top_mg = [(mg, pct) for mg, pct in mg_pct.items() if mg != "Other"][:4]
-            mg_text = ", ".join([f"{mg} ({pct:.0f}%)" for mg, pct in top_mg])
-            sections.append(fill(f"Muscle group breakdown ({classified_pct:.0f}% classified): {mg_text}."))
-            # ── Motor pattern balance ─────────────────────────────────────────
-            _pat_map_i = {"Push": ["Chest", "Shoulders"], "Pull": ["Back", "Arms"],
-                          "Legs": ["Quads", "Hamstrings", "Glutes", "Calves"],
-                          "Core": ["Core", "Full Body"]}
-            _fdf_i = fitbod_df.copy()
-            _fdf_i["pattern"] = _fdf_i["muscle_group"].map(
-                {mg_i: p for p, mgs in _pat_map_i.items() for mg_i in mgs}).fillna("Other")
-            _pat_v = _fdf_i[_fdf_i["pattern"] != "Other"].groupby("pattern")["volume_kg"].sum()
-            _grand = _pat_v.sum()
-            _pp_r  = _pat_v.get("Push", 0) / max(_pat_v.get("Pull", 0), 1)
-            _legs_p = 100 * _pat_v.get("Legs", 0) / max(_grand, 1)
-            _pp_flag = (" Push-dominant — add pulling movements to rebalance." if _pp_r > 1.5
-                        else " Legs underrepresented — add compound leg work (target ≥33%)." if _legs_p < 25
-                        else "")
-            sections.append(fill(
-                f"Motor pattern: Push {100 * _pat_v.get('Push', 0) / max(_grand, 1):.0f}%, "
-                f"Pull {100 * _pat_v.get('Pull', 0) / max(_grand, 1):.0f}%, "
-                f"Legs {_legs_p:.0f}%, Core {100 * _pat_v.get('Core', 0) / max(_grand, 1):.0f}% "
-                f"(Push:Pull ratio {_pp_r:.2f}).{_pp_flag}"))
-            # ── Rep zones ────────────────────────────────────────────────────
-            _fdf_i["rz"] = _fdf_i["reps"].apply(lambda r: "S" if r <= 5 else ("H" if r <= 12 else "E"))
-            _zt = _fdf_i["rz"].value_counts(); _zn = _zt.sum()
-            _sp = 100 * _zt.get("S", 0) / max(_zn, 1)
-            _hp = 100 * _zt.get("H", 0) / max(_zn, 1)
-            _ep = 100 * _zt.get("E", 0) / max(_zn, 1)
-            _zone_v = ("Hypertrophy-optimised — well aligned for muscle building." if _hp >= 60
-                       else "Strength-biased — add higher-rep accessory work for hypertrophy." if _sp >= 40
-                       else "High-rep endurance bias — introduce heavier compound sets (3–6 reps)." if _ep >= 40
-                       else "Balanced zone distribution.")
-            sections.append(fill(
-                f"Rep zones: {_sp:.0f}% strength (≤5 reps), {_hp:.0f}% hypertrophy (6–12), "
-                f"{_ep:.0f}% endurance (>12). {_zone_v}"))
-            # ── Deload detection ──────────────────────────────────────────────
-            _fdf_i["wk"] = _fdf_i["date"].dt.to_period("W").apply(lambda r: r.start_time)
-            _wv = _fdf_i.groupby("wk")["volume_kg"].sum()
-            _dl_mask = _wv < _wv.rolling(3, min_periods=2).mean() * 0.65
-            _nd = int(_dl_mask.sum())
-            _dl_dates = _wv.index[_dl_mask].tolist()
-            _wsd = int((_wv.index.max() - _dl_dates[-1]).days // 7) if _dl_dates else 99
-            _dl_rec = (f"Last deload was {_wsd} week(s) ago — {'due soon.' if _wsd >= 4 else 'good cadence.'}"
-                       if _nd > 0
-                       else "No deload detected. Schedule a 50–60% volume reduction week every 4–6 weeks.")
-            sections.append(fill(f"Deload weeks: {_nd} detected. {_dl_rec}"))
-            # ── Session structure ─────────────────────────────────────────────
-            _fdf_i["day"] = _fdf_i["date"].dt.normalize()
-            _sess = _fdf_i.groupby("day").agg(
-                nx=("exercise", "nunique"),
-                ns=("reps", "count"),
-                sv=("volume_kg", "sum")).reset_index()
-            sections.append(fill(
-                f"Session structure: avg {_sess['nx'].mean():.1f} exercises, "
-                f"{_sess['ns'].mean():.0f} sets, {_sess['sv'].mean() / 1000:.2f} tonnes/session. "
-                + ("Good session density." if _sess['ns'].mean() >= 15
-                   else "Consider 2–3 more sets/session for greater stimulus.")))
-            lower_vol = sum(mg_vol.get(m, 0) for m in ["Quads", "Hamstrings", "Glutes", "Calves"])
-            upper_vol = sum(mg_vol.get(m, 0) for m in ["Chest", "Back", "Shoulders", "Arms"])
-            if upper_vol > 0:
-                ratio = lower_vol / upper_vol
-                if ratio < 0.5:
-                    sections.append(fill(f"Lower-to-upper body volume ratio is {ratio:.1f}:1 — lower body is underrepresented. Add compound leg work (squats, deadlifts, hip thrusts) to correct the imbalance."))
-        vol_by_week = fitbod_df.groupby(fitbod_df["date"].dt.to_period("W"))["volume_kg"].sum()
-        if len(vol_by_week) >= 4:
-            sl_v, _, _, pv_v = trend(vol_by_week.reset_index(drop=True))
-            if sl_v is not None:
-                v_dir = "increasing" if sl_v > 0 else "decreasing"
-                rec = "Progressive overload is working — keep adding load weekly." if sl_v > 0 else "Volume has dropped — schedule a reload week then resume progressive overload."
-                sections.append(fill(f"Weekly training volume is {v_dir} ({sl_v * 7:+.0f} kg/wk). {rec}"))
+        for ex, rm in (
+            fitbod_df.groupby("exercise")["e1rm"]
+            .max()
+            .sort_values(ascending=False)
+            .head(5)
+            .items()
+        ):
+            lines.append(f"      PR {ex}: {rm:.1f} kg e1RM")
     else:
-        sections.append("No Fitbod data. Run with --fitbod to include strength analysis.")
-    sections.append("")
+        lines.append("  • No Fitbod data provided")
 
-    # ── Training Load ───────────────────────────────────────────────────────
-    sections.append("TRAINING LOAD")
-    sections.append("─" * W)
-    load_parts = []
+    lines.append("\n⚡  TRAINING LOAD")
     if "acwr" in D.columns:
         acwr = D["acwr"].dropna()
-        if len(acwr) >= 3:
-            optimal = int(((acwr >= 0.8) & (acwr <= 1.3)).sum())
-            overreach = int((acwr > 1.3).sum())
-            load_parts.append(
-                f"ACWR averaged {acwr.mean():.2f} ({optimal} days in optimal 0.8–1.3 zone, "
-                f"{overreach} days above 1.3)."
-            )
-            if overreach > 5:
-                load_parts.append("High overreach frequency detected — build in a deload week every 4th week to reduce injury risk.")
+        overreach_days = (acwr > 1.3).sum()
+        lines.append(f"  • Avg ACWR:        {acwr.mean():.2f}")
+        lines.append(
+            f"  • Days in optimal zone (0.8–1.3): {((acwr >= 0.8) & (acwr <= 1.3)).sum()}"
+        )
+        lines.append(f"  • Days overreaching (>1.3):       {overreach_days}")
+
     if not workout_df.empty:
-        freq_w = len(workout_df) / max(days / 7, 1)
-        total_h = workout_df["duration_min"].sum() / 60 if "duration_min" in workout_df.columns else None
-        load_parts.append(f"Training frequency: {freq_w:.1f} sessions/week across {len(workout_df)} total sessions.")
-        if total_h:
-            load_parts.append(f"Total training time: {total_h:.1f} hours.")
-    if load_parts:
-        sections.append(fill("  ".join(load_parts)))
-    else:
-        sections.append("No workout data found for this period.")
-    sections.append("")
+        lines.append(f"  • Total sessions:  {len(workout_df)}")
+        lines.append(
+            f"  • Total time:      {workout_df['duration_min'].sum() / 60:.1f} h"
+        )
+        lines.append(
+            f"  • Frequency:       {len(workout_df) / (days / 7):.1f} sessions/week"
+        )
 
-    # ── Key Recommendations ─────────────────────────────────────────────────
-    sections.append("KEY RECOMMENDATIONS")
-    sections.append("─" * W)
-    recs = []
-    # Sleep
-    if tot_s is not None and tot_s.mean() / 60 < 7.2:
-        recs.append("Move bedtime 30 min earlier to reach 7.5h sleep. Sleep is the highest-leverage recovery intervention available.")
-    # HRV
-    if hrv_s is not None and hrv_s.mean() < 40:
-        recs.append("HRV is below 40 ms. Reduce training intensity, prioritize sleep, and consider a 5-day recovery block before the next training cycle.")
-    # Volume trend
-    if fitbod_df is not None and not fitbod_df.empty:
-        vol_by_week2 = fitbod_df.groupby(fitbod_df["date"].dt.to_period("W"))["volume_kg"].sum()
-        if len(vol_by_week2) >= 4:
-            sl_v2, _, _, _ = trend(vol_by_week2.reset_index(drop=True))
-            if sl_v2 is not None and sl_v2 < 0:
-                recs.append("Strength volume is declining. Add 5–10% weight or 1–2 reps to compound lifts each week to re-establish progressive overload.")
-    # Body fat
-    if bf_s is not None and len(bf_s) >= 2 and float(bf_s.iloc[-1]) > 22:
-        recs.append("Body fat is above 22%. A modest caloric deficit (200–300 kcal/day) combined with high protein intake will drive fat loss without sacrificing muscle.")
-    # Training frequency
-    if not workout_df.empty and len(workout_df) / max(days / 7, 1) < 3:
-        recs.append("Training frequency is below 3 sessions/week. Consistency is the #1 driver of adaptation — schedule sessions like appointments.")
-    # Walking quality
-    step_m_s = col_val("walk_step_m")
-    if step_m_s is not None and step_m_s.mean() * 100 < 60:
-        recs.append(f"Average step length of {step_m_s.mean() * 100:.1f} cm is below normal. Focus on hip extension, glute activation, and hip flexor mobility to restore stride length.")
-    dbl_s = col_val("walk_dbl_support")
-    if dbl_s is not None and dbl_s.mean() * 100 > 36:
-        recs.append(f"Double support at {dbl_s.mean() * 100:.1f}% is above normal range (25–35%). Single-leg balance drills and proprioceptive training will improve gait confidence.")
-    stair_s = col_val("stair_up_mps")
-    if stair_s is not None and stair_s.mean() < 0.25:
-        recs.append(f"Stair ascent speed of {stair_s.mean():.2f} m/s is below the functional independence threshold (0.25 m/s). Prioritize step-ups, calf raises, and eccentric quad work.")
-    # Fallback
-    if not recs:
-        recs.append("All key metrics are in healthy ranges. Focus on consistency — maintain current training, sleep, and nutrition patterns.")
-    for i, rec in enumerate(recs[:5], 1):
-        sections.append(f"{i}. {fill(rec)}")
-    sections.append("")
-    sections.append("=" * W)
-
-    return "\n".join(sections)
+    lines.append("\n" + "═" * 68)
+    return "\n".join(lines)
 
 
 # ════════════════════════════════════════════════════════════
@@ -4297,116 +3572,56 @@ def generate_insights(D, sleep_df, workout_df, fitbod_df, t0, t1):
 # ════════════════════════════════════════════════════════════
 
 
-def build_pdf(section_paths, insights, D, workout_df, fitbod_df, t0, t1, out):
+def build_pdf(section_paths, insights, t0, t1, out):
     pdf_path = os.path.join(out, "apple_health_report_v4.pdf")
 
-    def _get_kpi(col, scale=1):
-        if col not in D.columns:
-            return None, None, None
-        s = D[col].dropna() * scale
-        if len(s) < 2:
-            return None, None, None
-        current = float(s.iloc[-1])
-        delta = float(s.iloc[-1]) - float(s.iloc[0])
-        sl, _, _, _ = trend(s)
-        pw = (sl or 0) * 7
-        return current, delta, pw
-
     with PdfPages(pdf_path) as pdf:
-        # ── Cover ──────────────────────────────────────────────────────────
+        # ── Cover ──
         fig, ax = plt.subplots(figsize=(11.69, 8.27), facecolor=C["bg"])
         ax.set_facecolor(C["bg"])
         ax.axis("off")
-
-        # Title block
-        ax.text(0.5, 0.93, "APPLE HEALTH × WATCH ULTRA 2 × FITBOD",
-                transform=ax.transAxes, ha="center", fontsize=22,
-                fontweight="bold", color=C["text"])
-        ax.text(0.5, 0.875, "Comprehensive Fitness & Health Coaching Report",
-                transform=ax.transAxes, ha="center", fontsize=16, color=C["accent"])
-        ax.text(0.5, 0.836,
-                f"{t0.strftime('%B %d, %Y')}  —  {t1.strftime('%B %d, %Y')}",
-                transform=ax.transAxes, ha="center", fontsize=13, color=C["sub"])
-        ax.plot([0.08, 0.92], [0.81, 0.81], color=C["border"], lw=1,
-                transform=ax.transAxes)
-
-        # ── Key Metrics Scorecard ──────────────────────────────────────────
-        ax.text(0.5, 0.785, "KEY METRICS AT A GLANCE",
-                transform=ax.transAxes, ha="center", fontsize=9,
-                fontweight="bold", color=C["sub"])
-
-        scorecard_items = [
-            ("Body Fat %",      "body_fat_pct",    100,  False, "%"),
-            ("HRV (avg)",       "hrv",             1,    True,  "ms"),
-            ("Resting HR",      "rhr",             1,    False, "bpm"),
-            ("VO2 Max",         "vo2max",          1,    True,  "ml/kg/min"),
-            ("Sleep Efficiency","sleep_efficiency", 100, True,  "%"),
-            ("Sessions/wk",     None,              1,    True,  "/wk"),
-        ]
-        box_w, box_h = 0.26, 0.12
-        positions = [
-            (0.08, 0.62), (0.37, 0.62), (0.66, 0.62),
-            (0.08, 0.47), (0.37, 0.47), (0.66, 0.47),
-        ]
-        for (label, col, scale, good_up, unit), (bx, by) in zip(scorecard_items, positions):
-            if col is not None:
-                current, delta, pw = _get_kpi(col, scale)
-            else:
-                # sessions/wk
-                if not workout_df.empty:
-                    days_p = max((t1 - t0).days, 1)
-                    current = len(workout_df) / max(days_p / 7, 1)
-                    delta = 0.0
-                    pw = 0.0
-                else:
-                    current, delta, pw = None, None, None
-
-            if current is None:
-                status_color = C["sub"]
-                val_txt = "N/A"
-                arrow = "→"
-                delta_txt = ""
-            else:
-                improvement = (pw > 0.02) == good_up if pw is not None else False
-                decline = (pw < -0.02) == (not good_up) if pw is not None else False
-                if improvement:
-                    status_color = C["green"]
-                    arrow = "↑"
-                elif decline:
-                    status_color = C["orange"]
-                    arrow = "↓"
-                else:
-                    status_color = C["accent"]
-                    arrow = "→"
-                val_txt = f"{current:.1f}"
-                delta_txt = f"{delta:+.1f}{unit}"
-
-            # Box background
-            rect = mpatches.FancyBboxPatch(
-                (bx, by), box_w, box_h,
-                boxstyle="round,pad=0.01",
-                facecolor=C["card"], edgecolor=C["border"], lw=1,
-                transform=ax.transAxes, clip_on=False,
-            )
-            ax.add_patch(rect)
-            # Label
-            ax.text(bx + box_w / 2, by + box_h - 0.012, label,
-                    transform=ax.transAxes, ha="center", va="top",
-                    fontsize=9, color=C["sub"])
-            # Value
-            ax.text(bx + box_w / 2, by + box_h / 2 + 0.004, val_txt,
-                    transform=ax.transAxes, ha="center", va="center",
-                    fontsize=16, fontweight="bold", color=status_color)
-            # Arrow + delta
-            if delta_txt:
-                ax.text(bx + box_w / 2, by + 0.012,
-                        f"{arrow} {delta_txt}",
-                        transform=ax.transAxes, ha="center", va="bottom",
-                        fontsize=12, color=status_color)
-
-        # ── TOC ───────────────────────────────────────────────────────────
-        ax.plot([0.08, 0.92], [0.43, 0.43], color=C["border"], lw=0.7,
-                transform=ax.transAxes)
+        ax.text(
+            0.5,
+            0.83,
+            "APPLE HEALTH × WATCH ULTRA 2 × FITBOD",
+            transform=ax.transAxes,
+            ha="center",
+            fontsize=24,
+            fontweight="bold",
+            color=C["text"],
+        )
+        ax.text(
+            0.5,
+            0.72,
+            "Comprehensive Fitness & Health Report  v4",
+            transform=ax.transAxes,
+            ha="center",
+            fontsize=16,
+            color=C["accent"],
+        )
+        ax.text(
+            0.5,
+            0.61,
+            f"{t0.strftime('%B %d, %Y')}  —  {t1.strftime('%B %d, %Y')}",
+            transform=ax.transAxes,
+            ha="center",
+            fontsize=12,
+            color=C["sub"],
+        )
+        ax.text(
+            0.5,
+            0.51,
+            "Recovery · Sleep · Training Load · Body Composition · Strength · Running Form · Walking · Wellness",
+            transform=ax.transAxes,
+            ha="center",
+            fontsize=9,
+            color=C["green"],
+            style="italic",
+        )
+        ax.plot(
+            [0.15, 0.85], [0.47, 0.47],
+            transform=ax.transAxes, color=C["border"], lw=1,
+        )
         toc = [
             "1  Recovery & Vitals Dashboard (Watch Ultra 2)",
             "2  Sleep Architecture — REM · Core · Deep · Efficiency",
@@ -4417,28 +3632,34 @@ def build_pdf(section_paths, insights, D, workout_df, fitbod_df, t0, t1, out):
             "7  Running Form Analytics — Power · Cadence · Stride · GCT",
             "8  Walking Quality & Wellness Habits — Daylight · Mindfulness",
             "9  Workout Deep Dive — HR zones · VO2 Class · AFib · Dive",
-            "10 Coaching Report Summary",
+            "10 Key Findings Summary",
         ]
-        # Two-column TOC
-        half = len(toc) // 2
-        for i, t in enumerate(toc[:half]):
-            ax.text(0.10, 0.405 - i * 0.042, t, transform=ax.transAxes,
-                    fontsize=10.5, color=C["sub"])
-        for i, t in enumerate(toc[half:]):
-            ax.text(0.55, 0.405 - i * 0.042, t, transform=ax.transAxes,
-                    fontsize=10.5, color=C["sub"])
-
-        ax.text(0.5, 0.025,
-                f"Generated {datetime.now().strftime('%Y-%m-%d %H:%M')}",
-                transform=ax.transAxes, ha="center", fontsize=9, color=C["border"])
+        for i, t in enumerate(toc):
+            ax.text(
+                0.28,
+                0.40 - i * 0.048,
+                t,
+                transform=ax.transAxes,
+                fontsize=9,
+                color=C["sub"],
+            )
+        ax.text(
+            0.5,
+            0.03,
+            f"Generated {datetime.now().strftime('%Y-%m-%d %H:%M')}",
+            transform=ax.transAxes,
+            ha="center",
+            fontsize=7.5,
+            color=C["border"],
+        )
         pdf.savefig(fig, facecolor=C["bg"])
         plt.close()
 
-        # ── Sections ──────────────────────────────────────────────────────
+        # ── Sections ──
         for p in section_paths:
             if not p or not os.path.exists(p):
                 continue
-            fig, ax = plt.subplots(figsize=(8.27, 11.69), facecolor=C["bg"])
+            fig, ax = plt.subplots(figsize=(11.69, 8.27), facecolor=C["bg"])
             ax.set_facecolor(C["bg"])
             ax.axis("off")
             ax.imshow(
@@ -4450,42 +3671,38 @@ def build_pdf(section_paths, insights, D, workout_df, fitbod_df, t0, t1, out):
             pdf.savefig(fig, facecolor=C["bg"])
             plt.close()
 
-        # ── Coaching Report (Insights) ─────────────────────────────────────
-        insight_lines = insights.split("\n")
-        # Split into pages of ~55 lines each
-        page_size = 55
-        pages = [insight_lines[i:i + page_size]
-                 for i in range(0, len(insight_lines), page_size)]
-        for page_idx, page_lines in enumerate(pages):
-            fig, ax = plt.subplots(figsize=(11.69, 8.27), facecolor=C["bg"])
-            ax.set_facecolor(C["bg"])
-            ax.axis("off")
-            y = 0.97
-            for line in page_lines:
-                is_header = line.startswith("=") or (
-                    line.isupper() and len(line) > 4 and not line.startswith(" ")
-                    and not line.startswith("1") and not line.startswith("2")
-                    and not line.startswith("3") and not line.startswith("4")
-                    and not line.startswith("5")
-                )
-                is_rule = line.startswith("─") or line.startswith("=")
-                if is_rule:
-                    ax.plot([0.08, 0.92], [y - 0.004, y - 0.004],
-                            color=C["border"], lw=0.8, transform=ax.transAxes)
-                    y -= 0.014
-                    continue
-                fs = 9.5 if is_header else 8.5
-                fw = "bold" if is_header else "normal"
-                fc = C["accent"] if is_header else C["text"]
-                ax.text(0.08, y, line,
-                        transform=ax.transAxes, va="top",
-                        fontsize=fs, fontweight=fw, color=fc,
-                        fontfamily="DejaVu Sans")
-                y -= 0.018 if is_header else 0.015
-                if y < 0.03:
-                    break
-            pdf.savefig(fig, facecolor=C["bg"])
-            plt.close()
+        # ── Insights ──
+        fig, ax = plt.subplots(figsize=(11.69, 8.27), facecolor=C["bg"])
+        ax.set_facecolor(C["bg"])
+        ax.axis("off")
+        ax.text(
+            0.05,
+            0.97,
+            "KEY FINDINGS SUMMARY",
+            transform=ax.transAxes,
+            fontsize=12,
+            fontweight="bold",
+            color=C["accent"],
+            va="top",
+        )
+        wrapped = []
+        for line in insights.split("\n"):
+            wrapped.extend(wrap(line, 100) if len(line) > 100 else [line])
+        ax.text(
+            0.05,
+            0.91,
+            "\n".join(wrapped),
+            transform=ax.transAxes,
+            fontsize=7.5,
+            color=C["text"],
+            va="top",
+            fontfamily="monospace",
+            bbox=dict(
+                boxstyle="round,pad=0.5", fc=C["card"], ec=C["border"], alpha=0.92
+            ),
+        )
+        pdf.savefig(fig, facecolor=C["bg"])
+        plt.close()
 
     print(f"   ✅ PDF: {pdf_path}")
     return pdf_path
@@ -4551,9 +3768,10 @@ def main():
         f.write(insights)
 
     print("\n📄 Assembling PDF...")
-    build_pdf(paths, insights, D, workout_df, fitbod_df, t0, t1, args.out)
+    build_pdf(paths, insights, t0, t1, args.out)
 
-    print("""
+    print(
+        f"""
 ╔══════════════════════════════════════════════════════════╗
 ║           REPORT COMPLETE  ✅  v4  (9 sections)          ║
 ╠══════════════════════════════════════════════════════════╣
@@ -4574,7 +3792,8 @@ def main():
 ║  9  Workout Deep Dive (HR · VO2 · AFib · Dive)          ║
 ║  10 Key Findings Summary                                 ║
 ╚══════════════════════════════════════════════════════════╝
-""")
+"""
+    )
 
 
 if __name__ == "__main__":
