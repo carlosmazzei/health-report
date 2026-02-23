@@ -1,0 +1,10 @@
+data_sources:
+  apple_health:
+    enabled: true
+    zip_path: "data/exportar.zip"
+  
+  fitbod:
+    enabled: true
+    path: "data/WorkoutExport.csv"
+  # Invalid YAML - unclosed bracket
+  invalid: [1, 2, 3

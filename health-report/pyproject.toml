@@ -11,5 +11,8 @@ dependencies = [
     "seaborn",
     "scipy",
     "pillow",
+    "pyyaml",
+    "hypothesis",
+    "pytest",
     "ruff==0.15.2",
 ]

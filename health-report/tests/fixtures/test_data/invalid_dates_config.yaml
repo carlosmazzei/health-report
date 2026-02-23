@@ -1,0 +1,25 @@
+data_sources:
+  apple_health:
+    enabled: true
+    zip_path: "data/exportar.zip"
+
+date_range:
+  start: "2024-12-31"
+  end: "2024-01-01"  # End before start - invalid
+
+output:
+  directory: "./output"
+  pdf_filename: "test_report.pdf"
+  csv_exports: []
+
+sections:
+  enabled: []
+  order: {}
+
+visualization:
+  dpi: 150
+  compatibility_mode: false
+
+logging:
+  level: "INFO"
+  file: null

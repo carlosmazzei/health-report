@@ -1,0 +1,38 @@
+data_sources:
+  apple_health:
+    enabled: true
+    zip_path: "data/exportar.zip"
+  
+  fitbod:
+    enabled: true
+    path: "data/WorkoutExport.csv"
+
+date_range:
+  start: "2024-01-01"
+  end: "2024-12-31"
+
+output:
+  directory: "./output"
+  pdf_filename: "test_report.pdf"
+  csv_exports:
+    - "daily_metrics.csv"
+    - "workouts.csv"
+
+sections:
+  enabled:
+    - recovery_dashboard
+    - sleep_analysis
+    - training_load
+  
+  order:
+    recovery_dashboard: 1
+    sleep_analysis: 2
+    training_load: 3
+
+visualization:
+  dpi: 150
+  compatibility_mode: false
+
+logging:
+  level: "INFO"
+  file: null

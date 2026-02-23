@@ -1,0 +1,16 @@
+data_sources:
+  apple_health:
+    enabled: true
+    zip_path: "data/exportar.zip"
+  
+  fitbod:
+    enabled: true
+    path: "data/WorkoutExport.csv"
+
+date_range:
+  start: "2024-01-01"
+  # Missing end date - this is malformed
+  
+output:
+  directory: "./output"
+  # Missing pdf_filename - this is malformed
