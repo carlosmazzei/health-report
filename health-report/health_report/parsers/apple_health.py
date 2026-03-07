@@ -24,6 +24,9 @@ from health_report.parsers.utils import (
     miles_to_km,
 )
 from health_report.utils.errors import ParseError
+from health_report.utils.logging import get_logger
+
+logger = get_logger("Parser.AppleHealth")
 
 
 # Mapping of Apple Health quantity type identifiers to standardized metric names
@@ -181,7 +184,11 @@ class AppleHealthParser(DataParser):
         # Determine if source is ZIP or XML
         path = Path(source_path)
         if not path.exists():
+            logger.error(f"File not found: {source_path}")
             raise ParseError(source_path, 0, f"File not found: {source_path}")
+        
+        logger.info(f"Starting Apple Health XML parsing from {path.name}")
+        logger.info(f"Date range: {start_date.date()} to {end_date.date()}")
         
         # Extract XML path from ZIP if needed
         xml_path = self._get_xml_path(source_path)
@@ -229,8 +236,14 @@ class AppleHealthParser(DataParser):
                     elem.clear()
         
         except ET.ParseError as e:
+            logger.error(f"XML parsing error at element {self._element_count}: {e}")
             raise ParseError(source_path, 0, f"XML parsing error: {e}")
         
+        logger.info(
+            f"Parsing complete: {len(records):,} records, "
+            f"{len(sleep_records):,} sleep intervals, "
+            f"{len(workouts):,} workouts from {self._element_count:,} elements"
+        )
         print(
             f"✅ Done ({self._element_count:,} elements). "
             f"Parsed {len(records):,} records, "
@@ -260,6 +273,7 @@ class AppleHealthParser(DataParser):
         
         if path.suffix.lower() == '.zip':
             # Extract XML from ZIP
+            logger.info(f"Extracting XML from ZIP archive: {path.name}")
             try:
                 with zipfile.ZipFile(source_path, 'r') as zip_ref:
                     # Look for export.xml or export_cda.xml
@@ -269,6 +283,7 @@ class AppleHealthParser(DataParser):
                     ]
                     
                     if not xml_files:
+                        logger.error("No export XML file found in ZIP archive")
                         raise ParseError(
                             source_path, 0,
                             "No export XML file found in ZIP archive"
@@ -285,9 +300,11 @@ class AppleHealthParser(DataParser):
                     extract_dir.mkdir(exist_ok=True)
                     
                     zip_ref.extract(xml_file, extract_dir)
+                    logger.info(f"Extracted {xml_file} to {extract_dir}")
                     return str(extract_dir / xml_file)
             
             except zipfile.BadZipFile:
+                logger.error(f"Invalid ZIP file: {source_path}")
                 raise ParseError(source_path, 0, "Invalid ZIP file")
         
         else:

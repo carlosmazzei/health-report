@@ -1,0 +1,53 @@
+# Sample configuration file for Health Report System
+
+data_sources:
+  apple_health:
+    enabled: true
+    zip_path: "data/exportar.zip"
+  
+  fitbod:
+    enabled: true
+    path: "data/WorkoutExport.csv"
+
+date_range:
+  start: "2024-01-01"
+  end: "2024-12-31"
+
+output:
+  directory: "./output"
+  pdf_filename: "apple_health_report_v4.pdf"
+  csv_exports:
+    - "apple_health_daily.csv"
+    - "fitbod_processed.csv"
+    - "workouts_detailed.csv"
+
+sections:
+  enabled:
+    - recovery_dashboard
+    - sleep_analysis
+    - training_load
+    - body_composition
+    - strength_progression
+    - correlations
+    - running_form
+    - wellness
+    - workout_deepdive
+  
+  order:
+    recovery_dashboard: 1
+    sleep_analysis: 2
+    training_load: 3
+    body_composition: 4
+    strength_progression: 5
+    correlations: 6
+    running_form: 7
+    wellness: 8
+    workout_deepdive: 9
+
+visualization:
+  dpi: 150
+  compatibility_mode: false
+
+logging:
+  level: "INFO"
+  file: null
