@@ -286,15 +286,25 @@ class FitbodParser(DataParser):
         
         try:
             # Try parsing with timezone info first, then without
-            if 'T' in date_str:
+            if 'T' in date_str or '+' in date_str or 'Z' in date_str:
                 # ISO format with possible timezone
-                dt = datetime.fromisoformat(date_str.replace('Z', '+00:00'))
+                # Handle both "2024-01-15T10:30:00+00:00" and "2024-01-15 10:30:00 +0000"
+                date_str_clean = date_str.replace('Z', '+00:00')
+                # Handle space before timezone (e.g., "2024-01-15 10:30:00 +0000")
+                if ' +' in date_str_clean or ' -' in date_str_clean:
+                    # Split on last space and rejoin without space
+                    parts = date_str_clean.rsplit(' ', 1)
+                    if len(parts) == 2:
+                        date_str_clean = parts[0] + parts[1]
+                
+                dt = datetime.fromisoformat(date_str_clean)
                 # Remove timezone info for consistency
                 dt = dt.replace(tzinfo=None)
             else:
                 # Simple date format
                 dt = datetime.strptime(date_str, '%Y-%m-%d')
-        except (ValueError, TypeError):
+        except (ValueError, TypeError) as e:
+            logger.debug(f"Failed to parse date '{date_str}': {e}")
             return None
         
         # Check date range
