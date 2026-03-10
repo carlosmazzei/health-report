@@ -242,13 +242,15 @@ class TestPlaceholderMethods:
         daily_metrics = DailyMetrics(data=data)
         engine = Analysis_Engine(daily_metrics)
         
-        # These should all return None without crashing
+        # These should all return None without crashing (unimplemented methods)
         assert engine.analyze_body_composition() is None
         assert engine.analyze_strength_progression() is None
-        assert engine.analyze_correlations() is None
+        # analyze_correlations(), generate_progress_summary(), compare_time_periods(), 
+        # and validate_data_quality() are now implemented and should return results
+        assert engine.analyze_correlations() is not None
         assert engine.analyze_training_load() is None
-        assert engine.generate_progress_summary() is None
-        assert engine.compare_time_periods() is None
+        assert engine.generate_progress_summary() is not None
+        assert engine.compare_time_periods() is not None
     
     def test_validate_data_quality_returns_report(self):
         """Test that data quality validation returns a report."""

@@ -54,6 +54,7 @@ from health_report.reporting.sections.correlations import CorrelationsSection
 from health_report.reporting.sections.running import RunningFormSection
 from health_report.reporting.sections.wellness import WellnessSection
 from health_report.reporting.sections.workout import WorkoutDeepDiveSection
+from health_report.reporting.sections.progress import ProgressReportSection
 
 
 class BenchmarkResults:
@@ -259,6 +260,7 @@ def run_benchmark(
         RunningFormSection(),
         WellnessSection(),
         WorkoutDeepDiveSection(),
+        ProgressReportSection(),
     ]
     
     for section in all_sections:

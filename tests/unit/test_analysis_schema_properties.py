@@ -18,7 +18,7 @@ from hypothesis import given, strategies as st, assume
 from datetime import datetime, timedelta
 
 from health_report.processing.schema import DailyMetrics
-from health_report.processing.analysis_engine import Analysis_Engine
+from health_report.processing.analysis_engine import Analysis_Engine, Strength_Analyzer
 from health_report.processing.analysis_schema import (
     FitnessTrendResult,
     CorrelationResult,
@@ -454,3 +454,237 @@ class TestPropertyIntegration:
         
         assert 0.0 <= overall <= 100.0
         assert abs(overall - 71.0) < 0.01  # 80*0.4 + 70*0.3 + 60*0.3 = 71
+
+
+
+class TestProperty13_TopExercisesSelection:
+    """Property 13: Top Exercises Selection
+    
+    For any collection of exercises with training frequency data, the top 5
+    exercises should be those with the highest frequency counts, sorted in
+    descending order.
+    
+    Validates: Requirements 3.4
+    """
+    
+    @given(st.integers(min_value=5, max_value=20))
+    def test_top_exercises_sorted_by_frequency(self, n_exercises):
+        """Test that top exercises are sorted by frequency in descending order."""
+        # Generate random exercise data with varying frequencies
+        dates = []
+        exercises = []
+        
+        for i in range(n_exercises):
+            # Each exercise appears on a random number of days (1 to 30)
+            n_days = np.random.randint(1, 31)
+            exercise_dates = pd.date_range('2024-01-01', periods=n_days, freq='D')
+            
+            dates.extend(exercise_dates)
+            exercises.extend([f'Exercise_{i}'] * n_days)
+        
+        fitbod_df = pd.DataFrame({
+            'date': pd.to_datetime(dates),
+            'exercise': exercises,
+            'reps': [10] * len(dates),
+            'weight': [100] * len(dates)
+        })
+        
+        analyzer = Strength_Analyzer(
+            fitbod_df=fitbod_df,
+            start_date=pd.Timestamp('2024-01-01'),
+            end_date=pd.Timestamp('2024-12-31')
+        )
+        
+        top_exercises = analyzer.get_top_exercises_by_frequency(top_n=5)
+        
+        # Property assertion: should return at most 5 exercises
+        assert len(top_exercises) <= 5, \
+            f"Should return at most 5 exercises, got {len(top_exercises)}"
+        
+        # Property assertion: exercises should be sorted by frequency (descending)
+        if len(top_exercises) > 1:
+            # Calculate actual frequencies
+            frequencies = fitbod_df.groupby('exercise')['date'].nunique()
+            
+            for i in range(len(top_exercises) - 1):
+                freq_current = frequencies[top_exercises[i]]
+                freq_next = frequencies[top_exercises[i + 1]]
+                
+                assert freq_current >= freq_next, \
+                    f"Exercises not sorted by frequency: {top_exercises[i]} ({freq_current}) " \
+                    f"should have >= frequency than {top_exercises[i + 1]} ({freq_next})"
+    
+    @given(
+        st.integers(min_value=1, max_value=10),
+        st.integers(min_value=1, max_value=10)
+    )
+    def test_top_exercises_returns_correct_count(self, n_exercises, top_n):
+        """Test that top_n parameter correctly limits the number of exercises returned."""
+        # Generate exercise data
+        dates = []
+        exercises = []
+        
+        for i in range(n_exercises):
+            n_days = i + 1  # Each exercise has different frequency
+            exercise_dates = pd.date_range('2024-01-01', periods=n_days, freq='D')
+            
+            dates.extend(exercise_dates)
+            exercises.extend([f'Exercise_{i}'] * n_days)
+        
+        fitbod_df = pd.DataFrame({
+            'date': pd.to_datetime(dates),
+            'exercise': exercises,
+            'reps': [10] * len(dates),
+            'weight': [100] * len(dates)
+        })
+        
+        analyzer = Strength_Analyzer(
+            fitbod_df=fitbod_df,
+            start_date=pd.Timestamp('2024-01-01'),
+            end_date=pd.Timestamp('2024-12-31')
+        )
+        
+        top_exercises = analyzer.get_top_exercises_by_frequency(top_n=top_n)
+        
+        # Property assertion: should return min(n_exercises, top_n) exercises
+        expected_count = min(n_exercises, top_n)
+        assert len(top_exercises) == expected_count, \
+            f"Expected {expected_count} exercises, got {len(top_exercises)}"
+    
+    @given(st.integers(min_value=5, max_value=15))
+    def test_top_exercises_highest_frequencies(self, n_exercises):
+        """Test that returned exercises have the highest frequencies."""
+        # Generate exercise data with known frequencies
+        dates = []
+        exercises = []
+        
+        for i in range(n_exercises):
+            # Frequency increases with index: Exercise_0 has 1 day, Exercise_1 has 2 days, etc.
+            n_days = i + 1
+            exercise_dates = pd.date_range('2024-01-01', periods=n_days, freq='D')
+            
+            dates.extend(exercise_dates)
+            exercises.extend([f'Exercise_{i}'] * n_days)
+        
+        fitbod_df = pd.DataFrame({
+            'date': pd.to_datetime(dates),
+            'exercise': exercises,
+            'reps': [10] * len(dates),
+            'weight': [100] * len(dates)
+        })
+        
+        analyzer = Strength_Analyzer(
+            fitbod_df=fitbod_df,
+            start_date=pd.Timestamp('2024-01-01'),
+            end_date=pd.Timestamp('2024-12-31')
+        )
+        
+        top_exercises = analyzer.get_top_exercises_by_frequency(top_n=5)
+        
+        # Property assertion: top 5 should be the exercises with highest indices
+        # (since frequency = index + 1)
+        if n_exercises >= 5:
+            # Calculate all frequencies
+            frequencies = fitbod_df.groupby('exercise')['date'].nunique()
+            
+            # Get the 5 exercises with highest frequencies
+            expected_top_5 = frequencies.nlargest(5).index.tolist()
+            
+            assert set(top_exercises) == set(expected_top_5), \
+                f"Top exercises {top_exercises} don't match expected {expected_top_5}"
+    
+    @given(st.integers(min_value=10, max_value=30))
+    def test_top_exercises_frequency_counts_unique_dates(self, n_days):
+        """Test that frequency is based on unique dates, not total sets."""
+        # Create data where one exercise has many sets per day,
+        # but another has fewer sets across more days
+        
+        # Exercise A: 3 sets per day for 5 days = 15 total sets, 5 unique days
+        dates_a = []
+        for day in range(5):
+            dates_a.extend([pd.Timestamp('2024-01-01') + pd.Timedelta(days=day)] * 3)
+        
+        # Exercise B: 1 set per day for n_days = n_days total sets, n_days unique days
+        dates_b = pd.date_range('2024-01-01', periods=n_days, freq='D')
+        
+        fitbod_df = pd.DataFrame({
+            'date': pd.to_datetime(list(dates_a) + list(dates_b)),
+            'exercise': ['Exercise_A'] * len(dates_a) + ['Exercise_B'] * len(dates_b),
+            'reps': [10] * (len(dates_a) + len(dates_b)),
+            'weight': [100] * (len(dates_a) + len(dates_b))
+        })
+        
+        analyzer = Strength_Analyzer(
+            fitbod_df=fitbod_df,
+            start_date=pd.Timestamp('2024-01-01'),
+            end_date=pd.Timestamp('2024-12-31')
+        )
+        
+        top_exercises = analyzer.get_top_exercises_by_frequency(top_n=2)
+        
+        # Property assertion: Exercise_B should be first (more unique days)
+        # even though Exercise_A might have more total sets
+        if n_days > 5:
+            assert top_exercises[0] == 'Exercise_B', \
+                f"Exercise_B with {n_days} days should rank higher than Exercise_A with 5 days"
+            assert top_exercises[1] == 'Exercise_A'
+        elif n_days < 5:
+            assert top_exercises[0] == 'Exercise_A', \
+                f"Exercise_A with 5 days should rank higher than Exercise_B with {n_days} days"
+            assert top_exercises[1] == 'Exercise_B'
+    
+    def test_top_exercises_empty_data(self):
+        """Test that empty data returns empty list."""
+        fitbod_df = pd.DataFrame()
+        
+        analyzer = Strength_Analyzer(
+            fitbod_df=fitbod_df,
+            start_date=pd.Timestamp('2024-01-01'),
+            end_date=pd.Timestamp('2024-12-31')
+        )
+        
+        top_exercises = analyzer.get_top_exercises_by_frequency(top_n=5)
+        
+        # Property assertion: empty data should return empty list
+        assert top_exercises == [], \
+            f"Empty data should return empty list, got {top_exercises}"
+    
+    @given(st.integers(min_value=1, max_value=10))
+    def test_top_exercises_all_equal_frequency(self, n_exercises):
+        """Test behavior when all exercises have equal frequency."""
+        # All exercises performed on the same 5 days
+        dates = pd.date_range('2024-01-01', periods=5, freq='D')
+        
+        all_dates = []
+        all_exercises = []
+        
+        for i in range(n_exercises):
+            all_dates.extend(dates)
+            all_exercises.extend([f'Exercise_{i}'] * len(dates))
+        
+        fitbod_df = pd.DataFrame({
+            'date': pd.to_datetime(all_dates),
+            'exercise': all_exercises,
+            'reps': [10] * len(all_dates),
+            'weight': [100] * len(all_dates)
+        })
+        
+        analyzer = Strength_Analyzer(
+            fitbod_df=fitbod_df,
+            start_date=pd.Timestamp('2024-01-01'),
+            end_date=pd.Timestamp('2024-12-31')
+        )
+        
+        top_exercises = analyzer.get_top_exercises_by_frequency(top_n=5)
+        
+        # Property assertion: should return min(n_exercises, 5) exercises
+        expected_count = min(n_exercises, 5)
+        assert len(top_exercises) == expected_count, \
+            f"Expected {expected_count} exercises with equal frequency, got {len(top_exercises)}"
+        
+        # Property assertion: all returned exercises should have same frequency
+        frequencies = fitbod_df.groupby('exercise')['date'].nunique()
+        returned_frequencies = [frequencies[ex] for ex in top_exercises]
+        
+        assert len(set(returned_frequencies)) == 1, \
+            f"All exercises should have same frequency, got {returned_frequencies}"

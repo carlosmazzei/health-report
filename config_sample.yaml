@@ -32,6 +32,7 @@ sections:
     - running_form
     - wellness
     - workout_deepdive
+    - progress_analysis
   
   order:
     recovery_dashboard: 1
@@ -43,6 +44,7 @@ sections:
     running_form: 7
     wellness: 8
     workout_deepdive: 9
+    progress_analysis: 11
 
 visualization:
   dpi: 150

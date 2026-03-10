@@ -246,6 +246,28 @@ class ReportGenerator:
                 if path and Path(path).exists():
                     section_paths.append(Path(path))
                     logger.info(f"Successfully generated section: {section_name}")
+                    
+                    # If this is the progress_analysis section, also export CSV
+                    if section_name == "progress_analysis":
+                        try:
+                            logger.info("Exporting progress analysis to CSV...")
+                            from health_report.processing.analysis_engine import Analysis_Engine
+                            
+                            # Initialize Analysis_Engine with the same data
+                            fitbod_df = kwargs.get('fitbod_df')
+                            workout_df = kwargs.get('workout_df')
+                            engine = Analysis_Engine(
+                                daily_metrics=daily_metrics,
+                                fitbod_df=fitbod_df,
+                                workout_df=workout_df
+                            )
+                            
+                            # Export to CSV
+                            csv_path = output_dir / "progress_analysis.csv"
+                            engine.export_to_csv(csv_path)
+                            logger.info(f"Progress analysis CSV exported to {csv_path}")
+                        except Exception as csv_error:
+                            logger.error(f"Failed to export progress analysis CSV: {csv_error}", exc_info=True)
                 else:
                     logger.warning(f"Section '{section_name}' returned no output")
                     
