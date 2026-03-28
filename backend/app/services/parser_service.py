@@ -156,6 +156,7 @@ def process_upload(
             metric_rows.append(dm)
 
         db.bulk_save_objects(metric_rows)
+        db.commit()
 
         # ── Persist workouts ───────────────────────────────────
         _update_progress(dataset.id, 85, "Saving workouts to database...")
@@ -173,6 +174,7 @@ def process_upload(
             )
             workout_rows.append(wr)
         db.bulk_save_objects(workout_rows)
+        db.commit()
 
         # ── Persist Fitbod sets ────────────────────────────────
         if fitbod_sets_raw:
@@ -192,9 +194,12 @@ def process_upload(
                 )
                 set_rows.append(sr)
             db.bulk_save_objects(set_rows)
+            db.commit()
 
         # ── Update dataset metadata ────────────────────────────
         _update_progress(dataset.id, 95, "Finalizing...")
+        # Re-fetch dataset since we committed earlier
+        dataset = db.query(Dataset).get(dataset.id)
         dataset.status = "ready"
         dataset.progress_pct = 100
         dataset.progress_stage = "Complete"
@@ -210,9 +215,14 @@ def process_upload(
     except Exception as exc:
         logger.error("Error processing dataset %d: %s", dataset.id, exc)
         logger.error(traceback.format_exc())
-        dataset.status = "error"
-        dataset.error_message = str(exc)[:500]
-        db.commit()
+        try:
+            ds = db.query(Dataset).get(dataset.id)
+            if ds:
+                ds.status = "error"
+                ds.error_message = str(exc)[:500]
+                db.commit()
+        except Exception:
+            pass
 
 
 def _parse_fitbod_sets(

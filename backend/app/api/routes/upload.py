@@ -122,30 +122,40 @@ async def dataset_progress_sse(dataset_id: int):
 
     async def event_stream():
         last_pct = -1
+        last_stage = ""
+        ticks = 0
         while True:
             db = SessionLocal()
             try:
+                db.expire_all()
                 ds = db.query(Dataset).get(dataset_id)
                 if not ds:
                     yield f"data: {json.dumps({'error': 'not_found'})}\n\n"
                     return
 
+                pct = ds.progress_pct or 0
+                stage = ds.progress_stage or ""
+                status = ds.status or "processing"
+
                 payload = {
-                    "pct": ds.progress_pct or 0,
-                    "stage": ds.progress_stage or "",
-                    "status": ds.status,
+                    "pct": pct,
+                    "stage": stage,
+                    "status": status,
                 }
 
-                # Always send if status changed or progress moved
-                if ds.progress_pct != last_pct or ds.status in ("ready", "error"):
+                # Send on any change, or as heartbeat every 5 ticks
+                changed = pct != last_pct or stage != last_stage
+                if changed or ticks % 5 == 0 or status in ("ready", "error"):
                     yield f"data: {json.dumps(payload)}\n\n"
-                    last_pct = ds.progress_pct or 0
+                    last_pct = pct
+                    last_stage = stage
 
-                if ds.status in ("ready", "error"):
+                if status in ("ready", "error"):
                     return
             finally:
                 db.close()
 
+            ticks += 1
             await asyncio.sleep(1)
 
     return StreamingResponse(
