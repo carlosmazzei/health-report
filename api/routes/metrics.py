@@ -7,8 +7,8 @@ from typing import List, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy.orm import Session
 
-from backend.app.models.database import DailyMetric, Workout, get_db
-from backend.app.schemas.api import (
+from api.models.database import DailyMetric, Workout, get_db
+from api.schemas.api import (
     BodyCompResponse,
     MetricsResponse,
     RecoveryResponse,

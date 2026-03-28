@@ -9,13 +9,13 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-# Ensure the project root is on sys.path so `health_report` is importable
-_project_root = Path(__file__).resolve().parents[2]
+# Ensure the project root is on sys.path so `health_report` and `api` are importable
+_project_root = Path(__file__).resolve().parents[1]
 if str(_project_root) not in sys.path:
     sys.path.insert(0, str(_project_root))
 
-from backend.app.api.routes import analysis, metrics, upload, workouts
-from backend.app.models.database import init_db
+from api.routes import analysis, metrics, upload, workouts
+from api.models.database import init_db
 
 logging.basicConfig(
     level=logging.INFO,

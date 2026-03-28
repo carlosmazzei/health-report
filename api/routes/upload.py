@@ -14,9 +14,9 @@ from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
 from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from backend.app.models.database import Dataset, SessionLocal, get_db
-from backend.app.schemas.api import DatasetOut, UploadResponse
-from backend.app.services.parser_service import process_upload
+from api.models.database import Dataset, SessionLocal, get_db
+from api.schemas.api import DatasetOut, UploadResponse
+from api.services.parser_service import process_upload
 
 router = APIRouter(prefix="/api", tags=["upload"])
 logger = logging.getLogger(__name__)
@@ -69,7 +69,7 @@ async def upload_files(
 
     # Process in background thread
     def _bg():
-        from backend.app.models.database import SessionLocal
+        from api.models.database import SessionLocal
 
         session = SessionLocal()
         try:

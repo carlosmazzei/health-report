@@ -1,8 +1,8 @@
 services:
-  backend:
+  api:
     build:
       context: .
-      dockerfile: backend/Dockerfile
+      dockerfile: docker/api.Dockerfile
     ports:
       - "8000:8000"
     volumes:
@@ -15,11 +15,11 @@ services:
   frontend:
     build:
       context: .
-      dockerfile: frontend/Dockerfile
+      dockerfile: docker/frontend.Dockerfile
     ports:
       - "3000:80"
     depends_on:
-      - backend
+      - api
     restart: unless-stopped
 
 volumes:

@@ -8,8 +8,8 @@ from typing import Dict, List, Optional
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from backend.app.models.database import FitbodSet, Workout, get_db
-from backend.app.schemas.api import (
+from api.models.database import FitbodSet, Workout, get_db
+from api.schemas.api import (
     ExerciseProgressionRow,
     StrengthDayRow,
     StrengthResponse,

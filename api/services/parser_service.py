@@ -19,7 +19,7 @@ import numpy as np
 import pandas as pd
 from sqlalchemy.orm import Session
 
-from backend.app.models.database import DailyMetric, Dataset, FitbodSet, SessionLocal, Workout
+from api.models.database import DailyMetric, Dataset, FitbodSet, SessionLocal, Workout
 
 logger = logging.getLogger(__name__)
 

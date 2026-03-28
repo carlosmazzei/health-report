@@ -4,9 +4,9 @@ This file provides guidance when working with code in this repository.
 
 ## Project Overview
 
-This project has two modes:
-1. **Legacy CLI** (`health-report.py`, `cli.py`) – generates a static PDF report
-2. **Web Dashboard** (`backend/` + `frontend/`) – interactive React dashboard with FastAPI backend
+Health report system that processes Apple Health + Fitbod data into visualizations and insights. Two interfaces:
+1. **Web Dashboard** (`api/` + `frontend/`) — interactive React dashboard with FastAPI backend
+2. **CLI** (`cli.py`) — generates a static PDF report
 
 ## Commands
 
@@ -14,68 +14,92 @@ This project has two modes:
 
 ```bash
 # Backend (FastAPI + uvicorn)
-cd /path/to/project
-PYTHONPATH=. uvicorn backend.app.main:app --reload --port 8000
+PYTHONPATH=. uvicorn api.main:app --reload --port 8000
 
 # Frontend (Vite dev server)
-cd frontend
-npm run dev          # starts on http://localhost:5173
+cd frontend && npm run dev    # http://localhost:5173
 
-# Frontend type check
-cd frontend && npx tsc --noEmit
-
-# Frontend build
+# Frontend type check & build
 cd frontend && npm run build
 
 # Docker (production)
-docker-compose up --build    # backend :8000, frontend :3000
+docker-compose up --build     # api :8000, frontend :3000
 ```
 
-### Legacy CLI
+### CLI
 
 ```bash
-python health-report.py --zip export.zip --fitbod fitbod_export.csv \
+python cli.py --zip export.zip --fitbod fitbod.csv \
   --start 2024-01-01 --end 2024-12-31 --out ./output
+```
 
-ruff check health-report.py
+### Testing & Linting
+
+```bash
+# Python
+pip install ".[dev]"
+pytest tests/
+ruff check .
+
+# Frontend
+cd frontend && npx tsc --noEmit
 ```
 
 ## Architecture
 
-### Web Dashboard
+```
+health-report/
+├── health_report/         # Core library (parsers, processing, reporting)
+│   ├── parsers/           #   Apple Health XML, Fitbod CSV, base parser
+│   ├── processing/        #   DataProcessor, daily metrics builder
+│   ├── reporting/         #   PDF report sections (legacy CLI)
+│   ├── config/            #   YAML config schema & manager
+│   ├── visualization/     #   Matplotlib theme & engine
+│   └── utils/             #   Logging, error handling
+│
+├── api/                   # FastAPI backend
+│   ├── main.py            #   App entry point, CORS, router registration
+│   ├── routes/            #   upload, metrics, workouts, analysis
+│   ├── models/            #   SQLAlchemy models (Dataset, DailyMetric, Workout, FitbodSet)
+│   ├── schemas/           #   Pydantic response models
+│   └── services/          #   parser_service (wraps health_report), analysis_service
+│
+├── frontend/              # React + Vite + TypeScript + Recharts
+│   └── src/
+│       ├── components/    #   dashboard/, recomp/, layout/, upload/
+│       ├── pages/         #   11 pages (Dashboard, Upload, Recovery, Sleep, etc.)
+│       ├── hooks/         #   useApi, useDateRange, useUploadProgress
+│       ├── lib/api.ts     #   Typed API client
+│       └── types/         #   Shared TypeScript interfaces
+│
+├── docker/                # Dockerfiles
+│   ├── api.Dockerfile
+│   └── frontend.Dockerfile
+│
+├── cli.py                 # CLI entry point
+├── pyproject.toml         # Python deps (core + [api] + [dev] extras)
+├── docker-compose.yml
+└── tests/
+```
+
+### Data Flow
 
 ```
-React Frontend (Vite+TS)  ←→  FastAPI Backend  ←→  SQLite DB
-     :5173                        :8000              data/health_report.db
+Apple Health ZIP/XML  →  health_report.parsers  ─┐
+Fitbod CSV            →  health_report.parsers  ─┤→ processing.processor → api.services → SQLite
+                                                  └→ api.routes → JSON → React frontend
 ```
 
-**Backend** (`backend/app/`):
-- `main.py` – FastAPI app, CORS, router registration
-- `api/routes/upload.py` – POST /api/upload (ZIP + CSV), background processing
-- `api/routes/metrics.py` – GET /api/metrics/* (body-comp, recovery, sleep, etc.)
-- `api/routes/workouts.py` – GET /api/workouts, /api/strength, /api/strength/exercises
-- `api/routes/analysis.py` – GET /api/analysis/* (trends, recomp, correlations, summary)
-- `models/database.py` – SQLAlchemy models (Dataset, DailyMetric, Workout, FitbodSet)
-- `services/parser_service.py` – wraps health_report parsers for upload processing
-- `services/analysis_service.py` – trend analysis, recomp detection, correlations
-- `schemas/api.py` – Pydantic response models
+### Key API Routes
 
-**Frontend** (`frontend/src/`):
-- `App.tsx` – routing, global state (dataset, date range)
-- `components/dashboard/` – KPICards, RecoveryChart, SleepChart, BodyCompChart, TrainingLoadChart, StrengthChart, RunningFormChart, WellnessChart, CorrelationHeatmap, WorkoutCalendar
-- `components/recomp/` – RecompTracker, LeanMassProjection, BodyFatTimeline, MuscleGrowthRadar, StrengthToMassRatio, ProgressiveOverloadTracker, VolumeHeatmap
-- `components/layout/` – Sidebar, Header (with date range picker)
-- `components/upload/` – FileUpload (drag & drop)
-- `pages/` – DashboardPage, UploadPage, BodyCompPage, StrengthPage, RecoveryPage, SleepPage, TrainingPage, RunningPage, WellnessPage, RecompPage, CorrelationsPage
-- `hooks/` – useApi, useDateRange
-- `lib/api.ts` – typed API client
-- `types/metrics.ts` – shared TypeScript interfaces
-
-### Existing Modules (reused by backend)
-
-- `health_report/parsers/` – Apple Health XML + Fitbod CSV parsers
-- `health_report/processing/` – DataProcessor, Analysis_Engine
-- `health_report/reporting/` – PDF report sections (legacy)
+| Route | Purpose |
+|---|---|
+| `POST /api/upload` | Upload Apple Health ZIP + Fitbod CSV, background processing |
+| `GET /api/datasets/{id}/progress` | SSE stream for processing progress |
+| `GET /api/metrics/*` | Daily metrics (recovery, sleep, body-comp, training-load, running, wellness) |
+| `GET /api/workouts` | Workout list |
+| `GET /api/strength` | Strength training volume + 1RM data |
+| `GET /api/analysis/*` | Trends, recomp status, correlations, summary |
 
 ## Data Sources & Metrics
 

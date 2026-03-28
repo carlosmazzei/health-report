@@ -7,9 +7,9 @@ from typing import Optional
 from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
-from backend.app.models.database import get_db
-from backend.app.schemas.api import AnalysisSummary, CorrelationsResponse, RecompStatus, TrendOut
-from backend.app.services.analysis_service import (
+from api.models.database import get_db
+from api.schemas.api import AnalysisSummary, CorrelationsResponse, RecompStatus, TrendOut
+from api.services.analysis_service import (
     analyze_correlations,
     analyze_recomp,
     analyze_trends,

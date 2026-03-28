@@ -14,8 +14,8 @@ import pandas as pd
 from scipy import stats as sp_stats
 from sqlalchemy.orm import Session
 
-from backend.app.models.database import DailyMetric, FitbodSet
-from backend.app.schemas.api import (
+from api.models.database import DailyMetric, FitbodSet
+from api.schemas.api import (
     AnalysisSummary,
     CorrelationPair,
     CorrelationsResponse,
