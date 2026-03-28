@@ -16,6 +16,11 @@ __pycache__/
 # ── Tool caches ────────────────────────────────────────────────
 .ruff_cache/
 
+# ── Frontend ───────────────────────────────────────────────────
+node_modules/
+frontend/dist/
+frontend/node_modules/
+
 # ── Local config ───────────────────────────────────────────────
 .claude/
 
