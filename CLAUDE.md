@@ -10,11 +10,17 @@ Health report system that processes Apple Health + Fitbod data into visualizatio
 
 ## Commands
 
+### Setup
+
+```bash
+uv sync --extra api --extra dev   # install all deps into .venv
+```
+
 ### Web Dashboard (primary)
 
 ```bash
 # Backend (FastAPI + uvicorn)
-PYTHONPATH=. uvicorn api.main:app --reload --port 8000
+PYTHONPATH=. uv run uvicorn api.main:app --reload --port 8000
 
 # Frontend (Vite dev server)
 cd frontend && npm run dev    # http://localhost:5173
@@ -29,17 +35,15 @@ docker-compose up --build     # api :8000, frontend :3000
 ### CLI
 
 ```bash
-python cli.py --zip export.zip --fitbod fitbod.csv \
+uv run python cli.py --zip export.zip --fitbod fitbod.csv \
   --start 2024-01-01 --end 2024-12-31 --out ./output
 ```
 
 ### Testing & Linting
 
 ```bash
-# Python
-pip install ".[dev]"
-pytest tests/
-ruff check .
+uv run pytest tests/
+uv run ruff check .
 
 # Frontend
 cd frontend && npx tsc --noEmit
