@@ -5,6 +5,8 @@ export interface Dataset {
   name: string;
   created_at: string;
   status: 'processing' | 'ready' | 'error';
+  progress_pct: number;
+  progress_stage: string;
   error_message?: string;
   start_date?: string;
   end_date?: string;

@@ -1,20 +1,17 @@
 import { useCallback, useRef, useState } from 'react';
-import { Upload, FileUp, CheckCircle, AlertCircle, Loader2 } from 'lucide-react';
-import { uploadFiles, getDataset } from '../../lib/api';
-import type { Dataset } from '../../types/metrics';
+import { Upload, FileUp } from 'lucide-react';
+import { uploadFiles } from '../../lib/api';
+import { useUploadProgress } from '../../hooks/useUploadProgress';
 
-interface Props {
-  onDatasetReady: (ds: Dataset) => void;
-}
-
-export default function FileUpload({ onDatasetReady }: Props) {
+export default function FileUpload() {
   const [dragging, setDragging] = useState(false);
   const [appleFile, setAppleFile] = useState<File | null>(null);
   const [fitbodFile, setFitbodFile] = useState<File | null>(null);
-  const [status, setStatus] = useState<'idle' | 'uploading' | 'processing' | 'done' | 'error'>('idle');
-  const [message, setMessage] = useState('');
   const appleRef = useRef<HTMLInputElement>(null);
   const fitbodRef = useRef<HTMLInputElement>(null);
+
+  const { progress, setUploading, startTracking } = useUploadProgress();
+  const busy = progress.status === 'uploading' || progress.status === 'processing';
 
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
@@ -27,36 +24,13 @@ export default function FileUpload({ onDatasetReady }: Props) {
 
   const handleSubmit = async () => {
     if (!appleFile && !fitbodFile) return;
-    setStatus('uploading');
-    setMessage('Uploading files...');
+    setUploading();
 
     try {
       const res = await uploadFiles(appleFile ?? undefined, fitbodFile ?? undefined);
-      setStatus('processing');
-      setMessage('Processing health data... This may take a few minutes for large exports.');
-
-      // Poll for completion
-      const id = res.dataset_id;
-      const poll = setInterval(async () => {
-        try {
-          const ds = await getDataset(id);
-          if (ds.status === 'ready') {
-            clearInterval(poll);
-            setStatus('done');
-            setMessage(`Done! ${ds.record_count.toLocaleString()} records processed.`);
-            onDatasetReady(ds);
-          } else if (ds.status === 'error') {
-            clearInterval(poll);
-            setStatus('error');
-            setMessage(ds.error_message ?? 'Processing failed.');
-          }
-        } catch {
-          // keep polling
-        }
-      }, 2000);
-    } catch (e: any) {
-      setStatus('error');
-      setMessage(e.message ?? 'Upload failed.');
+      startTracking(res.dataset_id);
+    } catch {
+      // Error will be handled by the context/progress bar
     }
   };
 
@@ -124,29 +98,18 @@ export default function FileUpload({ onDatasetReady }: Props) {
       {/* Upload button */}
       <button
         onClick={handleSubmit}
-        disabled={(!appleFile && !fitbodFile) || status === 'uploading' || status === 'processing'}
+        disabled={(!appleFile && !fitbodFile) || busy}
         className="mt-6 w-full py-3 rounded-lg font-semibold text-sm transition-opacity disabled:opacity-40"
         style={{ background: 'var(--accent)', color: '#fff' }}
       >
-        {status === 'uploading' || status === 'processing' ? (
-          <span className="flex items-center justify-center gap-2">
-            <Loader2 size={16} className="animate-spin" /> {message}
-          </span>
-        ) : (
-          'Process Files'
-        )}
+        {busy ? 'Processing...' : 'Process Files'}
       </button>
 
-      {/* Status message */}
-      {status === 'done' && (
-        <div className="mt-4 flex items-center gap-2 text-sm" style={{ color: 'var(--green)' }}>
-          <CheckCircle size={16} /> {message}
-        </div>
-      )}
-      {status === 'error' && (
-        <div className="mt-4 flex items-center gap-2 text-sm" style={{ color: 'var(--red)' }}>
-          <AlertCircle size={16} /> {message}
-        </div>
+      {/* Hint */}
+      {busy && (
+        <p className="mt-3 text-xs text-center" style={{ color: 'var(--sub)' }}>
+          You can navigate to other pages — progress is tracked in the bar above.
+        </p>
       )}
     </div>
   );

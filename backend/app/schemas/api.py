@@ -14,6 +14,8 @@ class DatasetOut(BaseModel):
     name: str
     created_at: datetime
     status: str
+    progress_pct: int = 0
+    progress_stage: str = ""
     error_message: Optional[str] = None
     start_date: Optional[str] = None
     end_date: Optional[str] = None

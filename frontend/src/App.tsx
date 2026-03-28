@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
 import Sidebar from './components/layout/Sidebar';
 import Header from './components/layout/Header';
+import ProcessingBar from './components/layout/ProcessingBar';
 import UploadPage from './pages/UploadPage';
 import DashboardPage from './pages/DashboardPage';
 import BodyCompPage from './pages/BodyCompPage';
@@ -15,6 +16,7 @@ import RecompPage from './pages/RecompPage';
 import CorrelationsPage from './pages/CorrelationsPage';
 import { getDatasets } from './lib/api';
 import { useDateRange } from './hooks/useDateRange';
+import { UploadProgressProvider } from './hooks/useUploadProgress';
 import type { Dataset } from './types/metrics';
 
 export default function App() {
@@ -52,42 +54,45 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <div className="flex min-h-screen">
-        <Sidebar />
-        <div className="flex-1 ml-56">
-          <Header
-            dataset={dataset}
-            start={start}
-            end={end}
-            onStartChange={(v) => setRange({ start: v, end })}
-            onEndChange={(v) => setRange({ start, end: v })}
-          />
-          <main className="p-6">
-            <Routes>
-              <Route
-                path="/"
-                element={
-                  pageProps ? (
-                    <DashboardPage {...pageProps} />
-                  ) : (
-                    <EmptyState />
-                  )
-                }
-              />
-              <Route path="/upload" element={<UploadPage onDatasetReady={handleDatasetReady} />} />
-              <Route path="/body-comp" element={pageProps ? <BodyCompPage {...pageProps} /> : <EmptyState />} />
-              <Route path="/strength" element={pageProps ? <StrengthPage {...pageProps} /> : <EmptyState />} />
-              <Route path="/recovery" element={pageProps ? <RecoveryPage {...pageProps} /> : <EmptyState />} />
-              <Route path="/sleep" element={pageProps ? <SleepPage {...pageProps} /> : <EmptyState />} />
-              <Route path="/training" element={pageProps ? <TrainingPage {...pageProps} /> : <EmptyState />} />
-              <Route path="/running" element={pageProps ? <RunningPage {...pageProps} /> : <EmptyState />} />
-              <Route path="/wellness" element={pageProps ? <WellnessPage {...pageProps} /> : <EmptyState />} />
-              <Route path="/recomp" element={pageProps ? <RecompPage {...pageProps} /> : <EmptyState />} />
-              <Route path="/correlations" element={pageProps ? <CorrelationsPage {...pageProps} /> : <EmptyState />} />
-            </Routes>
-          </main>
+      <UploadProgressProvider onDatasetReady={handleDatasetReady}>
+        <div className="flex min-h-screen">
+          <Sidebar />
+          <div className="flex-1 ml-56">
+            <Header
+              dataset={dataset}
+              start={start}
+              end={end}
+              onStartChange={(v) => setRange({ start: v, end })}
+              onEndChange={(v) => setRange({ start, end: v })}
+            />
+            <ProcessingBar />
+            <main className="p-6">
+              <Routes>
+                <Route
+                  path="/"
+                  element={
+                    pageProps ? (
+                      <DashboardPage {...pageProps} />
+                    ) : (
+                      <EmptyState />
+                    )
+                  }
+                />
+                <Route path="/upload" element={<UploadPage />} />
+                <Route path="/body-comp" element={pageProps ? <BodyCompPage {...pageProps} /> : <EmptyState />} />
+                <Route path="/strength" element={pageProps ? <StrengthPage {...pageProps} /> : <EmptyState />} />
+                <Route path="/recovery" element={pageProps ? <RecoveryPage {...pageProps} /> : <EmptyState />} />
+                <Route path="/sleep" element={pageProps ? <SleepPage {...pageProps} /> : <EmptyState />} />
+                <Route path="/training" element={pageProps ? <TrainingPage {...pageProps} /> : <EmptyState />} />
+                <Route path="/running" element={pageProps ? <RunningPage {...pageProps} /> : <EmptyState />} />
+                <Route path="/wellness" element={pageProps ? <WellnessPage {...pageProps} /> : <EmptyState />} />
+                <Route path="/recomp" element={pageProps ? <RecompPage {...pageProps} /> : <EmptyState />} />
+                <Route path="/correlations" element={pageProps ? <CorrelationsPage {...pageProps} /> : <EmptyState />} />
+              </Routes>
+            </main>
+          </div>
         </div>
-      </div>
+      </UploadProgressProvider>
     </BrowserRouter>
   );
 }

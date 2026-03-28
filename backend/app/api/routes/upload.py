@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import json
 import logging
 import shutil
 import tempfile
@@ -9,9 +11,10 @@ import threading
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import StreamingResponse
 from sqlalchemy.orm import Session
 
-from backend.app.models.database import Dataset, get_db
+from backend.app.models.database import Dataset, SessionLocal, get_db
 from backend.app.schemas.api import DatasetOut, UploadResponse
 from backend.app.services.parser_service import process_upload
 
@@ -107,3 +110,50 @@ def delete_dataset(dataset_id: int, db: Session = Depends(get_db)):
     db.delete(ds)
     db.commit()
     return {"ok": True}
+
+
+@router.get("/datasets/{dataset_id}/progress")
+async def dataset_progress_sse(dataset_id: int):
+    """Server-Sent Events stream for processing progress.
+
+    Sends JSON events with {pct, stage, status} every second until
+    the dataset reaches 'ready' or 'error'.
+    """
+
+    async def event_stream():
+        last_pct = -1
+        while True:
+            db = SessionLocal()
+            try:
+                ds = db.query(Dataset).get(dataset_id)
+                if not ds:
+                    yield f"data: {json.dumps({'error': 'not_found'})}\n\n"
+                    return
+
+                payload = {
+                    "pct": ds.progress_pct or 0,
+                    "stage": ds.progress_stage or "",
+                    "status": ds.status,
+                }
+
+                # Always send if status changed or progress moved
+                if ds.progress_pct != last_pct or ds.status in ("ready", "error"):
+                    yield f"data: {json.dumps(payload)}\n\n"
+                    last_pct = ds.progress_pct or 0
+
+                if ds.status in ("ready", "error"):
+                    return
+            finally:
+                db.close()
+
+            await asyncio.sleep(1)
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
+            "X-Accel-Buffering": "no",
+        },
+    )

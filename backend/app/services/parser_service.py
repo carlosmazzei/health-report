@@ -19,12 +19,25 @@ import numpy as np
 import pandas as pd
 from sqlalchemy.orm import Session
 
-from backend.app.models.database import DailyMetric, Dataset, FitbodSet, Workout
+from backend.app.models.database import DailyMetric, Dataset, FitbodSet, SessionLocal, Workout
 
 logger = logging.getLogger(__name__)
 
 # Column names that exist on the DailyMetric model (for dynamic assignment)
 DAILY_METRIC_COLUMNS = {c.name for c in DailyMetric.__table__.columns} - {"id", "dataset_id", "date"}
+
+
+def _update_progress(dataset_id: int, pct: int, stage: str) -> None:
+    """Update progress on the dataset using a short-lived session."""
+    s = SessionLocal()
+    try:
+        ds = s.query(Dataset).get(dataset_id)
+        if ds:
+            ds.progress_pct = pct
+            ds.progress_stage = stage
+            s.commit()
+    finally:
+        s.close()
 
 
 def _safe_float(v) -> Optional[float]:
@@ -58,6 +71,8 @@ def process_upload(
         from health_report.parsers.fitbod import FitbodParser
         from health_report.processing.processor import DataProcessor
 
+        _update_progress(dataset.id, 5, "Initializing parsers...")
+
         # Determine date range: parse all data (1970-2099) then let the frontend filter
         start_date = datetime(2000, 1, 1)
         end_date = datetime(2099, 12, 31)
@@ -69,6 +84,7 @@ def process_upload(
 
         # ── Parse Apple Health ─────────────────────────────────
         if apple_health_path:
+            _update_progress(dataset.id, 10, "Parsing Apple Health export...")
             logger.info("Parsing Apple Health export: %s", apple_health_path)
             parser = AppleHealthParser()
             parsed = parser.parse(apple_health_path, start_date, end_date)
@@ -81,9 +97,11 @@ def process_upload(
                 len(parsed.get("sleep", [])),
                 len(parsed.get("workouts", [])),
             )
+            _update_progress(dataset.id, 40, "Apple Health parsed successfully")
 
         # ── Parse Fitbod ───────────────────────────────────────
         if fitbod_path:
+            _update_progress(dataset.id, 45, "Parsing Fitbod export...")
             logger.info("Parsing Fitbod CSV: %s", fitbod_path)
             parser_fb = FitbodParser()
             parsed_fb = parser_fb.parse(fitbod_path, start_date, end_date)
@@ -92,6 +110,7 @@ def process_upload(
             # Also parse raw sets for strength detail
             fitbod_sets_raw = _parse_fitbod_sets(fitbod_path, start_date, end_date)
             logger.info("Fitbod parsed: %d workouts, %d raw sets", len(parsed_fb.get("workouts", [])), len(fitbod_sets_raw))
+            _update_progress(dataset.id, 55, "Fitbod parsed successfully")
 
         if not all_records and not all_sleep and not all_workouts:
             dataset.status = "error"
@@ -116,6 +135,7 @@ def process_upload(
             actual_end = end_date
 
         # ── Process into daily metrics ─────────────────────────
+        _update_progress(dataset.id, 60, "Building daily metrics...")
         logger.info("Processing data into daily metrics...")
         processor = DataProcessor(actual_start, actual_end)
         daily_metrics = processor.process(
@@ -126,6 +146,7 @@ def process_upload(
         logger.info("Processed %d days with %d columns", len(df), len(df.columns))
 
         # ── Persist daily metrics ──────────────────────────────
+        _update_progress(dataset.id, 75, "Saving daily metrics to database...")
         metric_rows = []
         for date_idx, row in df.iterrows():
             dm = DailyMetric(dataset_id=dataset.id, date=str(date_idx.date()))
@@ -137,6 +158,7 @@ def process_upload(
         db.bulk_save_objects(metric_rows)
 
         # ── Persist workouts ───────────────────────────────────
+        _update_progress(dataset.id, 85, "Saving workouts to database...")
         workout_rows = []
         for w in all_workouts:
             wr = Workout(
@@ -154,6 +176,7 @@ def process_upload(
 
         # ── Persist Fitbod sets ────────────────────────────────
         if fitbod_sets_raw:
+            _update_progress(dataset.id, 90, "Saving strength data to database...")
             set_rows = []
             for s in fitbod_sets_raw:
                 sr = FitbodSet(
@@ -171,7 +194,10 @@ def process_upload(
             db.bulk_save_objects(set_rows)
 
         # ── Update dataset metadata ────────────────────────────
+        _update_progress(dataset.id, 95, "Finalizing...")
         dataset.status = "ready"
+        dataset.progress_pct = 100
+        dataset.progress_stage = "Complete"
         dataset.start_date = str(actual_start.date())
         dataset.end_date = str(actual_end.date())
         dataset.record_count = len(all_records)

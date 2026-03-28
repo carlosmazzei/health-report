@@ -37,6 +37,8 @@ class Dataset(Base):
     name = Column(String, nullable=False)
     created_at = Column(DateTime, default=datetime.utcnow)
     status = Column(String, default="processing")  # processing | ready | error
+    progress_pct = Column(Integer, default=0)  # 0-100
+    progress_stage = Column(String, default="")  # human-readable stage description
     error_message = Column(Text, nullable=True)
     start_date = Column(String, nullable=True)
     end_date = Column(String, nullable=True)
