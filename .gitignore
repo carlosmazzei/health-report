@@ -23,3 +23,5 @@ __pycache__/
 .DS_Store
 
 .hypothesis
+frontend/node_modules/
+frontend/dist/

@@ -15,4 +15,7 @@ dependencies = [
     "hypothesis",
     "pytest",
     "ruff==0.15.2",
+    "fastapi",
+    "uvicorn[standard]",
+    "python-multipart",
 ]

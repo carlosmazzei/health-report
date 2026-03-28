@@ -1,0 +1,40 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #08090F;
+  --panel: #12141F;
+  --card: #1A1D2E;
+  --border: #272B42;
+  --accent: #4F9EFF;
+  --green: #22D37A;
+  --orange: #FF8C42;
+  --red: #FF4D6A;
+  --purple: #9B7FEA;
+  --teal: #1FCECB;
+  --yellow: #FFD166;
+  --pink: #FF6FA8;
+  --cyan: #00C9FF;
+  --lime: #A3E635;
+  --text: #E8EDF8;
+  --sub: #6B7594;
+  --grid: #1E2135;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Inter', system-ui, -apple-system, sans-serif;
+}
+
+/* Custom scrollbar */
+::-webkit-scrollbar { width: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* Recharts tooltip override */
+.recharts-tooltip-wrapper .recharts-default-tooltip {
+  background: var(--card) !important;
+  border: 1px solid var(--border) !important;
+  border-radius: 8px !important;
+}
